@@ -30,11 +30,14 @@ export function keyCombo(modifiers: readonly Modifier[], key: string): string {
 }
 
 /**
- * The key names the catalogs' hints take as variables (`{ $keyAlt }`), so a sentence names the
- * keys of this system: the modifiers a global shortcut may use, and an example of one.
+ * What every message of the catalogs may read about this system. `$platform` (`macos`,
+ * `windows` or `linux`) lets a message say what is right here: `{ $platform -> [windows] … *[other] … }`,
+ * where the default branch is the Mac's text. The key names (`{ $keyAlt }`) are for the hints
+ * of shortcuts: the modifiers a global shortcut may use, and an example of one.
  */
 export function platformKeys(): Record<string, string> {
   return {
+    platform: platform(),
     keySuper: modifierLabel('Super'),
     keyAlt: modifierLabel('Alt'),
     keyControl: modifierLabel('Control'),

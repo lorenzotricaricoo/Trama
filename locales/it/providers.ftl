@@ -19,7 +19,10 @@ provider-error-context-exceeded = Il testo è troppo lungo per questo modello.
 provider-error-limits-unknown = La dimensione del contesto del modello è sconosciuta. Impostala nelle Impostazioni.
 provider-error-no-model-for-task = Nessun modello scelto per questa attività. Scegline uno nelle Impostazioni.
 provider-error-missing-key = Manca la chiave API del provider. Aggiungila nelle Impostazioni.
-provider-error-keychain = Trama non è riuscita ad accedere alla chiave API nel Portachiavi.
+provider-error-keychain = { $platform ->
+    [windows] Trama non è riuscita ad accedere alla chiave API in Gestione credenziali di Windows.
+   *[other] Trama non è riuscita ad accedere alla chiave API nel Portachiavi.
+}
 provider-error-storage = Trama non è riuscita a leggere o salvare le impostazioni dei provider.
 provider-error-key-required-for-new-url = L'indirizzo del provider ora punta a un altro server. Inserisci la chiave API per quel server: la chiave salvata non viene mai inviata a un server diverso.
 provider-error-price-missing = Il limite del budget mensile è attivo, ma questo modello non ha un prezzo, quindi il suo costo non si può contare. Imposta i prezzi nelle Impostazioni o disattiva il limite.

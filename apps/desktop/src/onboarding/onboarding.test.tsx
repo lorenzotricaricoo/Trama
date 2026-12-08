@@ -231,6 +231,25 @@ describe('Onboarding', () => {
     expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
   });
 
+  it('does not ask for system audio on Windows: it needs no permission', async () => {
+    const before = navigator.platform;
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
+    try {
+      const calls = mockShell();
+      renderOnboarding('permissions');
+      await heading('Let Trama hear the meeting');
+      const system = await screen.findByRole('article', { name: 'System audio' });
+      expect(within(system).getByText('Allowed')).toBeInTheDocument();
+      expect(within(system).queryByRole('button')).not.toBeInTheDocument();
+      expect(within(system).queryByText(/too quiet to hear/)).not.toBeInTheDocument();
+      expect(within(system).getByText(/Windows asks for no permission/)).toBeInTheDocument();
+      expect(screen.getByText(/the microphone is one switch in Settings/)).toBeInTheDocument();
+      expect(calls.some((call) => call.cmd === 'check_system_audio_permission')).toBe(false);
+    } finally {
+      Object.defineProperty(navigator, 'platform', { configurable: true, value: before });
+    }
+  });
+
   it('explains a refusal and opens the right pane of System Settings', async () => {
     const calls = mockShell({ microphone: 'denied', systemAudio: 'denied' });
     const { user } = renderOnboarding('permissions');

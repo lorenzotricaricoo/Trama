@@ -86,6 +86,16 @@ release ([releasing](docs/development/releasing.md)).
   deleted. Trama also notes which computer opened the library last, by an identifier made
   on that computer, never its name; nothing shows it yet. **This version upgrades the
   library**: an older Trama cannot open it afterwards.
+- On Windows, Trama no longer speaks of the Mac
+  ([#384](https://github.com/lorenzotricaricoo/Trama/issues/384)). The messages that named
+  the Mac, the Keychain, System Settings, the Finder, the Trash, the menu bar or ⌘Q now say
+  what Windows has: this computer, the Credential Manager, Settings and its pages, the File
+  Explorer, the Recycle Bin, the notification area. System audio needs no permission there,
+  so the first-launch step does not ask for one. *Show in File Explorer* and the links in a
+  note's preview now work, and the window has no menu bar: every shortcut still works, and
+  Quit is in the menu of the notification area icon. On macOS no text and no menu item
+  changes, and a test compares them with what they were. English and Italian, with the same
+  messages ([how](docs/development/wording.md)).
 
 - When something fails, Trama now says why and offers the next step
   ([#353](https://github.com/lorenzotricaricoo/Trama/issues/353)). A summary or a curator

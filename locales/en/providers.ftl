@@ -19,7 +19,10 @@ provider-error-context-exceeded = The text is too long for this model.
 provider-error-limits-unknown = The model's context size is unknown. Set it in Settings.
 provider-error-no-model-for-task = No model is chosen for this task. Choose one in Settings.
 provider-error-missing-key = The provider's API key is missing. Add it in Settings.
-provider-error-keychain = Trama couldn't access the API key in the Keychain.
+provider-error-keychain = { $platform ->
+    [windows] Trama couldn't access the API key in the Windows Credential Manager.
+   *[other] Trama couldn't access the API key in the Keychain.
+}
 provider-error-storage = Trama couldn't read or save the provider settings.
 provider-error-key-required-for-new-url = The provider's address now points to another server. Enter the API key for it: the stored key is never sent to a different server.
 provider-error-price-missing = The monthly budget is enforced, but this model has no price, so its cost can't be counted. Set its prices in Settings or turn off the limit.

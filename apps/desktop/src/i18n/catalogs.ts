@@ -62,7 +62,7 @@ export function createBundle(locale: Locale): FluentBundle {
 /**
  * Returns a function that formats messages. A missing or broken message returns its
  * id, so the gap is visible on screen and reported in the console. Every message may use
- * the key names of the system (`{ $keyAlt }`, see `platformKeys`).
+ * the system (`{ $platform }`) and its key names (`{ $keyAlt }`), see `platformKeys`.
  */
 export function createTranslate(bundle: FluentBundle): Translate {
   return (id, args) => {

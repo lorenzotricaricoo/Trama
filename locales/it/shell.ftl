@@ -16,7 +16,7 @@ doubts-new-title = { $count ->
 doubts-new-body-source = Da «{ $title }». Rispondi in Dubbi.
 doubts-new-body = Rispondi in Dubbi, una carta alla volta.
 
-## Elemento della barra dei menu. Registra, Nuova nota, Impostazioni ed Esci usano le
+## Elemento della barra dei menu (l'icona dell'area di notifica su Windows). Registra, Nuova nota, Impostazioni ed Esci usano le
 ## etichette di menu.ftl.
 
 tray-tooltip = { -brand }

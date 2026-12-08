@@ -20,10 +20,16 @@ settings-edit = Edit
 
 settings-interface-language = Interface language
 settings-interface-language-desc = The language of menus, buttons and messages.
-settings-language-system = Same as macOS
+settings-language-system = { $platform ->
+    [windows] Same as Windows
+   *[other] Same as macOS
+}
 settings-group-startup = Startup
 settings-open-at-login = Open at login
-settings-open-at-login-desc = Trama starts in the menu bar, without opening the window, so the shortcut and the menu bar item are ready.
+settings-open-at-login-desc = { $platform ->
+    [windows] Trama starts in the notification area, without opening the window, so the shortcut and the notification area icon are ready.
+   *[other] Trama starts in the menu bar, without opening the window, so the shortcut and the menu bar item are ready.
+}
 settings-group-notifications = Notifications
 settings-notify-doubts = Tell me about new doubts
 settings-notify-doubts-desc = A notification when the curator asks something it isn't sure of, while Trama is in the background.
@@ -38,7 +44,10 @@ settings-accent-desc = The colour of buttons, selections and indicators. Red sta
 settings-accent-preview = Preview
 settings-reduce-transparency = Reduce transparency
 settings-reduce-transparency-desc = Makes the window opaque, so the desktop no longer shows through.
-settings-reduce-transparency-system = On because Reduce transparency is on in macOS (System Settings › Accessibility › Display).
+settings-reduce-transparency-system = { $platform ->
+    [windows] On because Transparency effects is off in Windows (Settings › Accessibility › Visual effects).
+   *[other] On because Reduce transparency is on in macOS (System Settings › Accessibility › Display).
+}
 settings-accent-lime = Lime
 settings-accent-blue = Blue
 settings-accent-purple = Purple
@@ -51,12 +60,18 @@ settings-accent-graphite = Graphite
 settings-group-accessibility = Accessibility
 settings-reduce-motion = Reduce motion
 settings-reduce-motion-desc = Turns off the interface's animations and transitions.
-settings-reduce-motion-system = On because Reduce motion is on in macOS (System Settings › Accessibility › Display).
+settings-reduce-motion-system = { $platform ->
+    [windows] On because Animation effects is off in Windows (Settings › Accessibility › Visual effects).
+   *[other] On because Reduce motion is on in macOS (System Settings › Accessibility › Display).
+}
 
 ## Providers and models
 
 settings-group-providers = Providers
-settings-providers-desc = Any OpenAI-compatible service, company gateway or local server. API keys are kept in the macOS Keychain and never shown again.
+settings-providers-desc = { $platform ->
+    [windows] Any OpenAI-compatible service, company gateway or local server. API keys are kept in the Windows Credential Manager and never shown again.
+   *[other] Any OpenAI-compatible service, company gateway or local server. API keys are kept in the macOS Keychain and never shown again.
+}
 settings-providers-empty = No provider yet. Add one to generate summaries.
 settings-providers-failed = Couldn’t read the providers and the models chosen for each task.
 settings-profile-failed = Couldn’t read your profile.
@@ -75,19 +90,34 @@ settings-provider-test-ok = Connected: { $count ->
 settings-provider-edit = Edit { $name }
 settings-provider-remove = Remove { $name }
 settings-provider-remove-title = Remove { $name }?
-settings-provider-remove-body = Its API key is deleted from the Keychain, and tasks that use one of its models are left without a model. What models cost so far stays in this month's spend.
+settings-provider-remove-body = { $platform ->
+    [windows] Its API key is deleted from the Credential Manager, and tasks that use one of its models are left without a model. What models cost so far stays in this month's spend.
+   *[other] Its API key is deleted from the Keychain, and tasks that use one of its models are left without a model. What models cost so far stays in this month's spend.
+}
 settings-provider-remove-confirm = Remove provider
 settings-provider-dialog-add = Add a provider
 settings-provider-dialog-edit = Edit { $name }
 settings-provider-name = Name
 settings-provider-url = Address
-settings-provider-url-desc = The base URL of the API, for example https://api.example.com/v1. Plain http:// works only for servers on this Mac or the local network.
+settings-provider-url-desc = { $platform ->
+    [windows] The base URL of the API, for example https://api.example.com/v1. Plain http:// works only for servers on this computer or the local network.
+   *[other] The base URL of the API, for example https://api.example.com/v1. Plain http:// works only for servers on this Mac or the local network.
+}
 settings-provider-needs-key = This provider needs an API key
 settings-provider-key = API key
-settings-provider-key-desc = Saved in the macOS Keychain.
-settings-provider-key-replace = A key is saved in the Keychain. Type a new one only to replace it. A new address on another server needs a new key.
+settings-provider-key-desc = { $platform ->
+    [windows] Saved in the Windows Credential Manager.
+   *[other] Saved in the macOS Keychain.
+}
+settings-provider-key-replace = { $platform ->
+    [windows] A key is saved in the Credential Manager. Type a new one only to replace it. A new address on another server needs a new key.
+   *[other] A key is saved in the Keychain. Type a new one only to replace it. A new address on another server needs a new key.
+}
 settings-key-none = No key needed
-settings-key-stored = Key in the Keychain
+settings-key-stored = { $platform ->
+    [windows] Key in the Credential Manager
+   *[other] Key in the Keychain
+}
 settings-key-missing = Key missing
 settings-provider-connected = Connected · { $count ->
     [one] { $count } model
@@ -188,12 +218,18 @@ settings-budget-price-missing = { $count ->
 ## Transcription
 
 settings-group-transcription = Transcription model
-settings-model-desc = Meetings are transcribed on this Mac: the audio never leaves it. The model is downloaded once.
+settings-model-desc = { $platform ->
+    [windows] Meetings are transcribed on this computer: the audio never leaves it. The model is downloaded once.
+   *[other] Meetings are transcribed on this Mac: the audio never leaves it. The model is downloaded once.
+}
 settings-model-name = Parakeet Ultra
 settings-model-spec = fp32 · { $size }
 settings-model-fact-languages = 25 languages
 settings-model-fact-languages-desc = European, English included
-settings-model-fact-local = On the Mac
+settings-model-fact-local = { $platform ->
+    [windows] On the computer
+   *[other] On the Mac
+}
 settings-model-fact-local-desc = Audio never leaves the computer
 settings-model-fact-offline = Offline
 settings-model-fact-offline-desc = Transcribes without a connection too
@@ -264,19 +300,37 @@ settings-retention-confirm-later = { $count ->
 }
 settings-retention-confirm-undo = Transcripts and notes stay. Deleted audio can't be recovered: this can't be undone.
 settings-retention-confirm = Delete audio
-settings-group-leaves = What leaves the Mac
+settings-group-leaves = { $platform ->
+    [windows] What leaves the computer
+   *[other] What leaves the Mac
+}
 settings-leaves-desc = Trama sends out only the text a task needs, and only to the provider you chose.
 settings-leaves-audio = Audio
-settings-leaves-audio-desc = Never. It stays on the Mac and is transcribed here.
+settings-leaves-audio-desc = { $platform ->
+    [windows] Never. It stays on the computer and is transcribed here.
+   *[other] Never. It stays on the Mac and is transcribed here.
+}
 settings-leaves-sources = Source text
 settings-leaves-sources-desc = Only the passages an answer needs, to the chosen provider.
 settings-leaves-index = Data and indexes
-settings-leaves-index-desc = Always on the Mac.
+settings-leaves-index-desc = { $platform ->
+    [windows] Always on the computer.
+   *[other] Always on the Mac.
+}
 settings-group-library = Library
-settings-library-desc = Your meetings, notes and their audio, in one folder on this Mac.
+settings-library-desc = { $platform ->
+    [windows] Your meetings, notes and their audio, in one folder on this computer.
+   *[other] Your meetings, notes and their audio, in one folder on this Mac.
+}
 settings-group-logs = Diagnostic logs
-settings-logs-desc = What Trama did and what went wrong, as ids, counts and codes: never what your meetings and notes say. One file a day, kept for seven days on this Mac.
-settings-library-reveal = Show in Finder
+settings-logs-desc = { $platform ->
+    [windows] What Trama did and what went wrong, as ids, counts and codes: never what your meetings and notes say. One file a day, kept for seven days on this computer.
+   *[other] What Trama did and what went wrong, as ids, counts and codes: never what your meetings and notes say. One file a day, kept for seven days on this Mac.
+}
+settings-library-reveal = { $platform ->
+    [windows] Show in File Explorer
+   *[other] Show in Finder
+}
 settings-library-change = Change…
 settings-library-default = Use the default location
 settings-library-restart = At the next start Trama opens the library in { $path }. The current library is not moved.
@@ -313,7 +367,10 @@ settings-start-over-reread = Read everything again
 settings-start-over-reread-desc = Keeps your meetings and notes and clears what the curator made from them: projects, people, doubts, the history. Then it reads every source again.
 settings-start-over-clear = Clear what the curator knows…
 settings-start-over-fresh = Start over
-settings-start-over-fresh-desc = Moves the library to the Trash and starts an empty one. The settings, the provider keys and the transcription model stay.
+settings-start-over-fresh-desc = { $platform ->
+    [windows] Moves the library to the Recycle Bin and starts an empty one. The settings, the provider keys and the transcription model stay.
+   *[other] Moves the library to the Trash and starts an empty one. The settings, the provider keys and the transcription model stay.
+}
 settings-start-over-delete = Delete the library…
 settings-start-over-library-recording = Not while a meeting is being recorded: stop the recording first.
 settings-start-over-library-transcribing = Not while a meeting is being transcribed: wait for it to finish, or cancel it.
@@ -345,7 +402,10 @@ settings-clear-confirm-reread = { $sources ->
 }
 settings-clear-confirm = Clear and read again
 settings-delete-confirm-title = Delete the library?
-settings-delete-confirm-body = The library folder goes to the Trash and an empty library takes its place. Until the Trash is emptied, it can be put back from the Finder.
+settings-delete-confirm-body = { $platform ->
+    [windows] The library folder goes to the Recycle Bin and an empty library takes its place. Until the Recycle Bin is emptied, it can be restored from there.
+   *[other] The library folder goes to the Trash and an empty library takes its place. Until the Trash is emptied, it can be put back from the Finder.
+}
 settings-delete-confirm-goes = { $sources ->
     [one] 1 source
    *[other] { $sources } sources
@@ -364,21 +424,30 @@ settings-delete-confirm-goes = { $sources ->
    *[other] { $doubts } doubts
 }: everything in the library.
 settings-delete-confirm-stays = Your profile, the settings, the providers and their keys, the month's spend and the transcription model.
-settings-delete-confirm = Move to Trash
+settings-delete-confirm = { $platform ->
+    [windows] Move to Recycle Bin
+   *[other] Move to Trash
+}
 # Shown once the window is back on Home.
 settings-cleared-notice = { $sources ->
     [0] What the curator knew is cleared.
     [one] What the curator knew is cleared: it is reading your source again.
    *[other] What the curator knew is cleared: it is reading your { $sources } sources again.
 }
-settings-deleted-notice = The old library is in the Trash. This one is new.
+settings-deleted-notice = { $platform ->
+    [windows] The old library is in the Recycle Bin. This one is new.
+   *[other] The old library is in the Trash. This one is new.
+}
 
 ## Claude (MCP)
 
 settings-group-agents = Agents
 settings-agents-desc = An MCP client such as Claude Code or Claude Desktop can search your sources and read a project's brief while Trama is open. It only reads: it never changes the library.
 settings-agents-read = Let agents read this library
-settings-agents-read-desc = Off until you turn it on. Trama answers only agents on this Mac, through a private connection that never goes on the network, and only while it is open.
+settings-agents-read-desc = { $platform ->
+    [windows] Off until you turn it on. Trama answers only agents on this computer, through a private connection that never goes on the network, and only while it is open.
+   *[other] Off until you turn it on. Trama answers only agents on this Mac, through a private connection that never goes on the network, and only while it is open.
+}
 settings-group-agents-add = Add Trama to a client
 settings-agents-add-desc = Run this line in Terminal to add Trama to Claude Code. Other MCP clients take the same path as the command to start.
 settings-agents-line = Line that adds Trama to Claude Code
@@ -394,17 +463,29 @@ settings-error-internal = Something went wrong. Try again.
 settings-error-storage = Trama couldn't read or save the settings in the library.
 settings-error-invalid-setting = This value can't be saved.
 settings-error-audio-deletion-unconfirmed = Confirm first that the audio you already have can be deleted.
-settings-error-config-write = Trama couldn't save the settings on this Mac.
+settings-error-config-write = { $platform ->
+    [windows] Trama couldn't save the settings on this computer.
+   *[other] Trama couldn't save the settings on this Mac.
+}
 settings-error-name-required = Give the provider a name.
 settings-error-url-scheme = The address must start with https:// (or http:// for a local server).
 settings-error-url-invalid = This isn't a valid address.
-settings-error-url-insecure = Plain http:// works only for servers on this Mac or the local network. Use https://.
+settings-error-url-insecure = { $platform ->
+    [windows] Plain http:// works only for servers on this computer or the local network. Use https://.
+   *[other] Plain http:// works only for servers on this Mac or the local network. Use https://.
+}
 settings-error-unsupported-language = This language isn't available.
 settings-error-unknown-appearance = This appearance isn't available.
 settings-error-invalid-shortcut = Use a key with at least { $keySuper }, { $keyAlt } or { $keyControl }, for example { $keyExample }.
-settings-error-shortcut-reserved = macOS or Trama already uses this shortcut. Choose another, for example with { $keyAlt } or { $keyControl }.
+settings-error-shortcut-reserved = { $platform ->
+    [windows] Windows or Trama already uses this shortcut. Choose another, for example with { $keyAlt } or { $keyControl }.
+   *[other] macOS or Trama already uses this shortcut. Choose another, for example with { $keyAlt } or { $keyControl }.
+}
 settings-error-shortcut-taken = Trama can't listen for this shortcut: another app may be using it. Choose another.
-settings-error-login-item-failed = Couldn't change opening at login. Try again, or check System Settings › General › Login Items.
+settings-error-login-item-failed = { $platform ->
+    [windows] Couldn't change opening at login. Try again, or check Settings › Apps › Startup.
+   *[other] Couldn't change opening at login. Try again, or check System Settings › General › Login Items.
+}
 settings-error-local-api-failed = Trama couldn't open the connection agents use, so the setting is still off. Try again; if it keeps failing, quit Trama and open it again.
 settings-error-library-not-absolute = Choose a folder on a disk.
 settings-error-library-not-a-folder = This isn't a folder.
@@ -413,13 +494,28 @@ settings-error-library-synced = This folder is synced by iCloud Drive or another
 settings-error-library-not-writable = Trama can't write in this folder. Choose one you have permission to change.
 settings-error-library-recording = A meeting is being recorded: stop the recording, then try again.
 settings-error-library-transcribing = A meeting is being transcribed: wait for it to finish or cancel it, then try again.
-settings-error-library-other-files = The library folder also holds other files, which would go to the Trash with it. Move them out, then try again.
-settings-error-trash-failed = The library couldn't be moved to the Trash. Nothing was deleted.
-settings-error-trash-failed-closed = The library couldn't be moved to the Trash, and nothing was deleted, but it couldn't be opened again. Quit Trama and open it again.
-settings-error-library-is-link = The library folder is a link to another folder: only the link would go to the Trash, and the library would stay where it is. Choose the real folder with Change…, then try again.
+settings-error-library-other-files = { $platform ->
+    [windows] The library folder also holds other files, which would go to the Recycle Bin with it. Move them out, then try again.
+   *[other] The library folder also holds other files, which would go to the Trash with it. Move them out, then try again.
+}
+settings-error-trash-failed = { $platform ->
+    [windows] The library couldn't be moved to the Recycle Bin. Nothing was deleted.
+   *[other] The library couldn't be moved to the Trash. Nothing was deleted.
+}
+settings-error-trash-failed-closed = { $platform ->
+    [windows] The library couldn't be moved to the Recycle Bin, and nothing was deleted, but it couldn't be opened again. Quit Trama and open it again.
+   *[other] The library couldn't be moved to the Trash, and nothing was deleted, but it couldn't be opened again. Quit Trama and open it again.
+}
+settings-error-library-is-link = { $platform ->
+    [windows] The library folder is a link to another folder: only the link would go to the Recycle Bin, and the library would stay where it is. Choose the real folder with Change…, then try again.
+   *[other] The library folder is a link to another folder: only the link would go to the Trash, and the library would stay where it is. Choose the real folder with Change…, then try again.
+}
 settings-error-library-put-back = No new library could be created, so the old one was put back where it was. Nothing was deleted.
 settings-error-library-put-back-closed = No new library could be created, so the old one was put back where it was, and nothing was deleted, but it couldn't be opened again. Quit Trama and open it again.
-settings-error-library-not-recreated = The library is in the Trash, but a new one couldn't be created. Quit Trama; to keep the old library, put it back from the Trash before opening Trama again.
+settings-error-library-not-recreated = { $platform ->
+    [windows] The library is in the Recycle Bin, but a new one couldn't be created. Quit Trama; to keep the old library, put it back from the Recycle Bin before opening Trama again.
+   *[other] The library is in the Trash, but a new one couldn't be created. Quit Trama; to keep the old library, put it back from the Trash before opening Trama again.
+}
 settings-error-backup-running = Trama is already backing up the library. Wait for it to finish, then try again.
 settings-error-backup-damaged = The backup didn't pass its check, so it was deleted. Your earlier backups are as they were. Try again.
 settings-error-backup-failed = Trama couldn't write the backup. Check that the disk has free space, then try again.

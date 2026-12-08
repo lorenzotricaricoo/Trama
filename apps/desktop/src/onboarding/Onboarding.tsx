@@ -7,6 +7,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { duration, ease } from '../motion';
 import { useFlushBeforeQuit } from '../notes/flush';
+import { platform } from '../platform';
 import {
   cleanProfile,
   EMPTY_PROFILE,
@@ -102,7 +103,8 @@ export function Onboarding({
   const [library, setLibrary] = useState<LibrarySettings | null>(null);
   const [permissions, setPermissions] = useState<Permissions>({
     microphone: null,
-    systemAudio: null,
+    // Windows has no permission for system audio: there is nothing to ask, so it counts as given.
+    systemAudio: platform() === 'windows' ? 'granted' : null,
   });
   const providers = useProviders();
   const model = useModelStatus().status;

@@ -65,6 +65,11 @@ Always available:
 - Closing the window keeps Trama in the **menu bar**, out of the Dock, with recording
   and processing going on, until the user quits. Trama can open at login straight into
   the menu bar (Settings › General).
+- **On Windows** the menu bar is the icon in the notification area, and its menu has Quit
+  (there is no ⌘Q; Alt+F4 closes the window to the notification area). The window has no
+  menu bar of its own: every shortcut is handled by the page, so none is lost. The
+  messages that name the Mac say what Windows has instead
+  ([wording](../development/wording.md)); system audio needs no permission there.
 - **History** on every project and person page: every change, by the curator with its
   source or "by you", with *Undo*.
 
@@ -272,7 +277,7 @@ reinstalling. They are not offered from ⌘K.
 | Action | Goes | Stays |
 |--------|------|-------|
 | **Clear what the curator knows…** | Projects, people (not the user), items, doubts, history, notes to the curator, pages | The sources with their audio and summaries, those in the trash too; the user's profile; every setting |
-| **Delete the library…** | The whole library folder, moved to the macOS Trash; an empty library takes its place | The user's profile (name, role, other names), the library's settings (meeting language, audio retention, currency, budget), the providers with their Keychain keys and models, the model per task, the month's spend, the app settings and the transcription model |
+| **Delete the library…** | The whole library folder, moved to the Trash (the Recycle Bin on Windows); an empty library takes its place | The user's profile (name, role, other names), the library's settings (meeting language, audio retention, currency, budget), the providers with their keys (in the Keychain, or the Credential Manager on Windows) and models, the model per task, the month's spend, the app settings and the transcription model |
 
 - **Asking first.** Each opens a confirmation with the counts of what goes (sources,
   projects, people, doubts) and what stays. *Cancel* has the focus, so Return does not
@@ -289,8 +294,8 @@ reinstalling. They are not offered from ⌘K.
   and paid for, once.
 - **The Trash.** *Delete* moves the folder to the macOS Trash, where it can be put back
   from the Finder until the Trash is emptied (on Windows, to the Recycle Bin, where it
-  can be restored from the Explorer; a drive without one refuses the move, and nothing
-  is deleted). The library stays locked through the move (on Windows, until right
+  can be restored from the Recycle Bin itself, and the messages say "Recycle Bin" there; a
+  drive without one refuses the move, and nothing is deleted). The library stays locked through the move (on Windows, until right
   before it: see the [data model](../architecture/data-model.md#the-library)).
   It is not moved when the folder holds other files (the user is asked to move them out
   first; what the Finder adds and the `._` files macOS writes on exFAT or FAT disks don't
