@@ -135,6 +135,12 @@ each computer keeps its library on its own disk and passes a verified copy throu
 folder the user syncs. The database is never opened inside a synced folder. It needs an
 ADR.
 
+The groundwork is done (#379): a library stores its paths with `/` on every platform
+and reads either separator, has an identifier of its own, keeps its backups in a folder
+named after it under `Backups`, and records which computer opened it last (an identifier
+made on that computer, never its name), when, with which version of Trama and on which
+platform. The hand-over itself is not started.
+
 ## Later
 
 - Vectors next to full-text search, once a real library shows what full-text misses.
