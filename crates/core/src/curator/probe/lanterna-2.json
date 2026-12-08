@@ -1,0 +1,28 @@
+{
+  "id": "lanterna-2",
+  "date": "2026-03-09",
+  "language": "it",
+  "project": "lanterna",
+  "facts": [
+    {"kind": "action", "keywords": ["mockup"],
+     "evidence": "I mockup della schermata di prenotazione li ho mandati giovedì",
+     "closed": true},
+    {"kind": "decision", "keywords": ["verde"],
+     "evidence": "il colore principale dell'app resta il verde Ardesia"},
+    {"kind": "action", "keywords": ["pagament"],
+     "evidence": "scrivo io alle Palestre Ardesia entro mercoledì",
+     "owner": "Io", "due_on": "2026-03-11"}
+  ],
+  "known": [
+    {"kind": "action", "text": "Mandare i mockup della schermata di prenotazione",
+     "owner": "Bianca Ferrante", "due_on": "2026-03-05", "date": "2026-03-02"},
+    {"kind": "action", "text": "Preparare le API delle prenotazioni",
+     "owner": "Tommaso Ruggeri", "due_on": "2026-03-31", "date": "2026-03-02"},
+    {"kind": "decision", "text": "La prima versione di Lanterna esce solo su Android",
+     "date": "2026-03-02"}
+  ],
+  "links": [
+    {"evidence": "I mockup della schermata di prenotazione li ho mandati giovedì",
+     "known": 0, "relation": "closes"}
+  ]
+}

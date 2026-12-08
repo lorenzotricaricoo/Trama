@@ -37,7 +37,8 @@ use crate::storage::{CatalogEntry, ModelLimits};
 use reply::{parse_chat_reply, parse_usage, retry_after};
 pub use types::{
     BadReply, BadReplyHook, ChatReply, ChatRequest, ClientConfig, JsonSchema, Message, MessageRole,
-    RequestGuard, RetryPolicy, StructuredReply, TokenUsage, UsageHook,
+    RequestGuard, RetryPolicy, StructuredCall, StructuredHook, StructuredReply, TokenUsage,
+    UsageHook,
 };
 
 /// Largest reply body read, to protect memory from a misbehaving endpoint.
@@ -216,6 +217,7 @@ pub struct Client {
     usage_hook: Option<UsageHook>,
     request_guard: Option<RequestGuard>,
     bad_reply_hook: Option<BadReplyHook>,
+    structured_hook: Option<StructuredHook>,
     structured_format: Arc<Mutex<Format>>,
     /// Truncated replies asked again with a larger limit, by this client and its clones.
     raises: Arc<AtomicU32>,
@@ -259,6 +261,7 @@ impl Client {
             usage_hook: None,
             request_guard: None,
             bad_reply_hook: None,
+            structured_hook: None,
             structured_format: Arc::new(Mutex::new(Format::JsonSchema)),
             raises: Arc::new(AtomicU32::new(0)),
         }
@@ -279,6 +282,26 @@ impl Client {
     /// Reports the tokens of every chat reply to `hook`, to track usage and cost.
     pub fn with_usage_hook(mut self, hook: UsageHook) -> Self {
         self.usage_hook = Some(hook);
+        self
+    }
+
+    /// Reports the tokens of every chat reply to `hook` too, after the hook already set
+    /// (the one that records them in the library, say), which keeps working.
+    pub fn also_on_usage(mut self, hook: UsageHook) -> Self {
+        self.usage_hook = Some(match self.usage_hook.take() {
+            Some(first) => Arc::new(move |usage: TokenUsage| {
+                first(usage);
+                hook(usage);
+            }),
+            None => hook,
+        });
+        self
+    }
+
+    /// Tells `hook` when each structured call starts and how it ended; see
+    /// [`StructuredCall`].
+    pub fn with_structured_hook(mut self, hook: StructuredHook) -> Self {
+        self.structured_hook = Some(hook);
         self
     }
 
@@ -373,6 +396,14 @@ impl Client {
         let mut format = *self.structured_format.lock().unwrap();
         let mut off_schema = false;
         let mut attempts: Vec<String> = Vec::new();
+        // For the structured hook: how the last request was asked, and the replies got.
+        let last_asked = std::cell::Cell::new(format);
+        let replies = std::cell::Cell::new(0u32);
+        if let Some(hook) = &self.structured_hook {
+            hook(&StructuredCall::Started {
+                schema: &schema.name,
+            });
+        }
         let result = self.with_content_retries(|| {
             let mut asked = if off_schema {
                 format.with_schema_in_prompt()
@@ -380,7 +411,12 @@ impl Client {
                 format
             };
             loop {
-                match self.complete_raising(&mut call, limits, asked, Some(schema)) {
+                last_asked.set(asked);
+                let completed = self.complete_raising(&mut call, limits, asked, Some(schema));
+                if completed.is_ok() {
+                    replies.set(replies.get() + 1);
+                }
+                match completed {
                     Err(err) if err.kind == ErrorKind::BadRequest && asked != Format::Prompted => {
                         // The provider may not support this response format: step down.
                         asked = asked.step_down();
@@ -433,6 +469,14 @@ impl Client {
                 }
             }
         });
+        if let Some(hook) = &self.structured_hook {
+            hook(&StructuredCall::Ended {
+                schema: &schema.name,
+                format: last_asked.get().as_str(),
+                replies: replies.get(),
+                ok: result.is_ok(),
+            });
+        }
         result.map_err(|mut err| {
             if err.is_bad_content() && !attempts.is_empty() {
                 err.detail = attempts.join(" | ");

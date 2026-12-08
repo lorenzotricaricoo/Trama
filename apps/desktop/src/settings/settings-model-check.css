@@ -1,0 +1,74 @@
+/* "Check this model", under a task's model */
+
+.set-check {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: -4px 0 6px;
+  font-size: 12px;
+}
+
+.set-check-line {
+  margin: 0;
+  color: var(--mute);
+}
+
+.set-check-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.set-check-buttons {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.set-check-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.set-check-result[data-verdict='warning'],
+.set-check-result[data-verdict='not_usable'] {
+  background: var(--acc-soft);
+}
+
+.set-check-verdict {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.set-check-verdict svg {
+  flex: none;
+  color: var(--acc-t);
+  font-size: 14px;
+}
+
+.set-check-reasons {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink);
+}
+
+.set-check-detail {
+  margin: 0;
+  color: var(--mute);
+  font-size: 11.5px;
+  user-select: text;
+}

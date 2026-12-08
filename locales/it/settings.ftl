@@ -137,6 +137,68 @@ settings-task-uncalibrated = { $model } non è ancora calibrato per il curatore:
 settings-task-page_writing = Pagine
 settings-task-page_writing-desc = Scrive le pagine dei progetti e delle persone da quello che il curatore ha trovato. Un modello più potente scrive pagine migliori.
 
+# "Prova questo modello" (#375): i testi inventati inclusi nell'app attraverso i passi veri di un compito.
+settings-model-check = Prova questo modello
+settings-model-check-again = Prova di nuovo
+# The group of the check, for assistive technologies; $model: the model's id.
+settings-model-check-label = Prova di { $model }
+settings-model-check-estimating = Calcolo di quanto costa la prova…
+# $model: the model's id; $texts: how many invented texts; $requests: about how many calls; $tokens: about how many tokens; $cost: about what it costs.
+settings-model-check-confirm = La prova chiama { $model } { $requests ->
+    [one] una volta
+   *[other] circa { $requests } volte
+} con { $texts ->
+    [one] un breve testo inventato
+   *[other] { $texts } brevi testi inventati
+} attraverso i passi veri di questo compito: circa { $tokens } token, circa { $cost }. Conta nel budget mensile.
+settings-model-check-confirm-unpriced = La prova chiama { $model } { $requests ->
+    [one] una volta
+   *[other] circa { $requests } volte
+} con { $texts ->
+    [one] un breve testo inventato
+   *[other] { $texts } brevi testi inventati
+} attraverso i passi veri di questo compito: circa { $tokens } token. Il modello non ha un prezzo, quindi il costo non si conosce.
+settings-model-check-start = Avvia la prova
+settings-model-check-not-now = Non ora
+settings-model-check-cancel = Annulla la prova
+settings-model-check-starting = Avvio della prova…
+# $step: the step's name (below); $source and $sources: which invented text, of how many.
+settings-model-check-running = { $sources ->
+    [one] Prova in corso: { $step }…
+   *[other] Prova in corso: { $step }, testo { $source } di { $sources }…
+}
+settings-model-check-step-assignment = progetti
+settings-model-check-step-extraction = estrazione
+settings-model-check-step-filter = filtro
+settings-model-check-step-linking = collegamenti agli elementi già noti
+settings-model-check-step-summary = riassunto
+settings-model-check-step-page = pagina
+settings-model-check-cancelled = Prova annullata. Le chiamate già fatte contano nel budget.
+settings-model-check-verdict-good = Adatto a questo compito
+settings-model-check-verdict-warning = Utilizzabile, con un avviso
+settings-model-check-verdict-not_usable = Non adatto a questo compito
+# The reasons of the verdict. $step: a step's name; $found and $of: counts; $format: a request format; $threshold: a percentage.
+settings-model-check-reason-no_structure = Il passo { $step } non ha mai avuto la risposta nella struttura richiesta.
+settings-model-check-reason-quotes_not_found = Solo { $found } citazioni su { $of } sono state trovate parola per parola nel testo: quello che trova non si potrebbe mostrare dove è stato detto.
+settings-model-check-reason-citations_not_given = Solo { $found } rimandi su { $of } puntano ai fatti dati alla pagina.
+settings-model-check-reason-nothing_found = Non ha trovato nessuno dei { $of } fatti contenuti nei testi.
+settings-model-check-reason-fallback_format = Risponde nella struttura richiesta solo quando la struttura è scritta nella richiesta ({ $format }), il che può essere meno affidabile.
+settings-model-check-reason-retried = Al passo { $step } è servito chiedere più di una volta.
+settings-model-check-reason-some_quotes_not_found = { $found } citazioni su { $of } sono state trovate parola per parola nel testo; le altre verrebbero scartate.
+settings-model-check-reason-some_citations_not_given = { $found } rimandi su { $of } puntano ai fatti dati alla pagina; gli altri verrebbero scartati.
+settings-model-check-reason-facts_missed = Ha trovato { $found } dei { $of } fatti contenuti nei testi.
+settings-model-check-reason-nothing_confident = Nessun elemento ha raggiunto la sicurezza del { $threshold }% con cui il curatore agisce: ogni modifica aspetterebbe la tua revisione.
+# The detail of a check, joined with " · ".
+settings-model-check-format = Formato: { $format }
+settings-model-check-quotes = Citazioni trovate: { $found } su { $of }
+settings-model-check-citations = Rimandi a fatti dati: { $found } su { $of }
+settings-model-check-facts = Fatti trovati: { $found } su { $of }
+settings-model-check-confidence = Sicurezza { $min }–{ $max }%, mediana { $median }%: { $confident } su { $items } al { $threshold }% o più
+settings-model-check-usage = { $seconds } s, { $requests ->
+    [one] 1 chiamata
+   *[other] { $requests } chiamate
+}, { $tokens } token
+
 # Profilo: l'utente, la persona con `is_me`.
 settings-group-profile = Chi sei
 settings-profile-desc = Il tuo nome e gli altri nomi con cui ti chiamano. Compari nella pagina Persone come tutti gli altri.
@@ -393,6 +455,7 @@ settings-agents-no-server = Questa build di Trama non ha trama-mcp accanto. Comp
 settings-error-internal = Qualcosa è andato storto. Riprova.
 settings-error-storage = Trama non è riuscita a leggere o salvare le impostazioni nella libreria.
 settings-error-invalid-setting = Questo valore non può essere salvato.
+settings-error-model-check-running = Una prova di questo compito è già in corso.
 settings-error-audio-deletion-unconfirmed = Prima conferma che l'audio che hai già può essere cancellato.
 settings-error-config-write = Trama non è riuscita a salvare le impostazioni su questo Mac.
 settings-error-name-required = Dai un nome al provider.

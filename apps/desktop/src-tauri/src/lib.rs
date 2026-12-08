@@ -19,6 +19,7 @@ mod knowledge;
 mod local_api;
 mod meetings;
 mod menu;
+mod model_check;
 mod models;
 mod notes;
 mod onboarding;
@@ -436,6 +437,9 @@ macro_rules! commands {
             providers::task_models,
             providers::set_task_model,
             providers::recommended_models,
+            model_check::model_check_estimate,
+            model_check::check_model,
+            model_check::cancel_model_check,
             settings::startup_notices,
             summary::source_summary,
             summary::regenerate_summary,

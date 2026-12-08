@@ -1,0 +1,46 @@
+{
+  "id": "lanterna-1",
+  "date": "2026-03-02",
+  "language": "it",
+  "project": "lanterna",
+  "facts": [
+    {"kind": "decision", "keywords": ["android"],
+     "evidence": "la prima versione di Lanterna esce solo su Android"},
+    {"kind": "action", "keywords": ["mockup"],
+     "evidence": "Ti mando io i mockup della schermata di prenotazione entro giovedì",
+     "owner": "Bianca", "due_on": "2026-03-05"},
+    {"kind": "action", "keywords": ["api"],
+     "evidence": "Preparo io le API delle prenotazioni",
+     "owner": "Tommaso", "due_on": "2026-03-31"},
+    {"kind": "open_question", "keywords": ["pagament"],
+     "evidence": "le palestre vogliono i pagamenti dentro l'app o alla reception?"}
+  ],
+  "summary": [["android"], ["mockup"], ["api"], ["pagament"]],
+  "page": {
+    "page": {
+      "kind": "project",
+      "name": "Lanterna",
+      "description": "App di prenotazione dei corsi per le Palestre Ardesia."
+    },
+    "sections": [
+      {
+        "key": "goal",
+        "facts": [
+          {"id": "lanterna-d1", "type": "decision", "text": "La prima versione di Lanterna esce solo su Android; iOS arriva dopo", "state": "active", "date": "2026-03-02",
+           "quotes": [{"id": "lanterna-q1", "text": "la prima versione di Lanterna esce solo su Android, iOS arriva dopo", "source": "meeting 2026-03-02"}]}
+        ]
+      },
+      {
+        "key": "state",
+        "facts": [
+          {"id": "lanterna-a1", "type": "action", "text": "Mandare i mockup della schermata di prenotazione", "state": "done", "date": "2026-03-02", "due": "2026-03-05", "owner": "Bianca Ferrante",
+           "quotes": [{"id": "lanterna-q2", "text": "I mockup della schermata di prenotazione li ho mandati giovedì", "source": "meeting 2026-03-09"}]},
+          {"id": "lanterna-a2", "type": "action", "text": "Preparare le API delle prenotazioni", "state": "open", "date": "2026-03-02", "due": "2026-03-31", "owner": "Tommaso Ruggeri",
+           "quotes": [{"id": "lanterna-q3", "text": "Preparo io le API delle prenotazioni, contate che sono pronte entro la fine del mese", "source": "meeting 2026-03-02"}]},
+          {"id": "lanterna-o1", "type": "open_question", "text": "Le palestre vogliono i pagamenti dentro l'app o alla reception?", "state": "open", "date": "2026-03-02",
+           "quotes": [{"id": "lanterna-q4", "text": "le palestre vogliono i pagamenti dentro l'app o alla reception?", "source": "meeting 2026-03-02"}]}
+        ]
+      }
+    ]
+  }
+}

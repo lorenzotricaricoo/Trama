@@ -176,6 +176,27 @@ pub struct BadReply<'a> {
 /// Called with every structured reply that failed its checks; see [`BadReply`].
 pub type BadReplyHook = Arc<dyn Fn(&BadReply<'_>) + Send + Sync>;
 
+/// The start or the end of one structured call, with no text of the request or the reply:
+/// for the check of a model in Settings (`curator::probe`), which reports the step it is
+/// on and, for each step, how the reply was finally asked for and how many replies it took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StructuredCall<'a> {
+    /// A call for `schema` (its name) starts.
+    Started { schema: &'a str },
+    /// It ended: `format` is how its last reply was asked for (`json_schema`,
+    /// `json_object` or `prompted`), `replies` how many replies it got (none when the
+    /// provider never answered), and `ok` whether the last one passed every check.
+    Ended {
+        schema: &'a str,
+        format: &'static str,
+        replies: u32,
+        ok: bool,
+    },
+}
+
+/// Called at the start and the end of every structured call; see [`StructuredCall`].
+pub type StructuredHook = Arc<dyn Fn(&StructuredCall<'_>) + Send + Sync>;
+
 /// Called before every chat request; an error refuses the request without sending it.
 /// Used to stop at the monthly budget between the calls of one task.
 pub type RequestGuard = Arc<dyn Fn() -> Result<(), ProviderError> + Send + Sync>;
