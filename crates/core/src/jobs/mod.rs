@@ -745,22 +745,32 @@ fn run(shared: &Shared, job: Job, cancelled: Arc<AtomicBool>) {
         // Cancelled by the user: already stored and announced.
         return;
     }
-    let stored = match outcome {
-        Ok(()) => library.finish_job(job.id),
-        Err(_) if shared.stop.load(Ordering::SeqCst) => library.release_job(job.id),
-        Err(JobError {
-            code,
-            detail,
-            resume_at: Some(at),
-            ..
-        }) => library.pause_job(job.id, at, &code, &detail),
-        // A call refused by the monthly budget: the job waits for the next month, or
-        // for the budget to change (ADR 0009, "Models").
-        Err(err) if err.code == JOB_ERROR_BUDGET_EXCEEDED => {
-            let until = next_month(library.now());
-            library.pause_job(job.id, until, &err.code, &err.detail)
+    // An outcome that cannot be stored leaves the job `running` until the next start,
+    // which queues it again (or fails it as interrupted): a success would be done twice,
+    // a transcription stored twice. A write that fails is most often the database busy
+    // or the disk briefly unavailable, so it is tried again after a short wait, with the
+    // library unlocked meanwhile (#380). Each write only changes a job still `running`:
+    // one the user cancelled during the wait stays cancelled.
+    let mut waits = OUTCOME_STORE_WAITS.iter();
+    let stored = loop {
+        match store_outcome(shared, &mut library, job.id, &outcome) {
+            Err(err) => match waits.next() {
+                Some(&wait) => {
+                    crate::diagnostic!(
+                        "WARN",
+                        "cannot store the outcome of job {} yet, trying again in {} ms: {}",
+                        job.id,
+                        wait.as_millis(),
+                        err.code()
+                    );
+                    drop(library);
+                    std::thread::sleep(wait);
+                    library = lock(&shared.library);
+                }
+                None => break Err(err),
+            },
+            stored => break stored,
         }
-        Err(err) => library.fail_job(job.id, &err.code, &err.detail, err.retryable),
     };
     match stored {
         Ok(job) => {
@@ -783,12 +793,48 @@ fn run(shared: &Shared, job: Job, cancelled: Arc<AtomicBool>) {
             }
             shared.emit(job, None);
         }
+        // Given up: the job stays `running`, and the next start settles it.
         Err(err) => crate::diagnostic!(
             "WARN",
-            "cannot store the outcome of job {}: {}",
+            "cannot store the outcome of job {}: {}; it runs again at the next start",
             job.id,
             err.code()
         ),
+    }
+}
+
+/// The waits before trying again to store the outcome of a job ([`run`]): three tries
+/// more over about three seconds, so a database busy for a moment does not leave the job
+/// `running` until the next start, and a broken one does not hold the queue for long.
+const OUTCOME_STORE_WAITS: [Duration; 3] = [
+    Duration::from_millis(250),
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+];
+
+/// Stores what an attempt of job `id` came to.
+fn store_outcome(
+    shared: &Shared,
+    library: &mut Library,
+    id: Id,
+    outcome: &std::result::Result<(), JobError>,
+) -> Result<Job> {
+    match outcome {
+        Ok(()) => library.finish_job(id),
+        Err(_) if shared.stop.load(Ordering::SeqCst) => library.release_job(id),
+        Err(JobError {
+            code,
+            detail,
+            resume_at: Some(at),
+            ..
+        }) => library.pause_job(id, *at, code, detail),
+        // A call refused by the monthly budget: the job waits for the next month, or
+        // for the budget to change (ADR 0009, "Models").
+        Err(err) if err.code == JOB_ERROR_BUDGET_EXCEEDED => {
+            let until = next_month(library.now());
+            library.pause_job(id, until, &err.code, &err.detail)
+        }
+        Err(err) => library.fail_job(id, &err.code, &err.detail, err.retryable),
     }
 }
 

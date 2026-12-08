@@ -310,6 +310,33 @@ fn the_overview_comes_before_the_description_with_its_citations() {
 }
 
 #[test]
+fn a_stale_overview_says_since_when_right_after_it() {
+    let mut with = atlas();
+    with.overview = Some(overview(vec![sentence(
+        "The portal ships in December.",
+        vec![citation("s2", None)],
+    )]));
+    let mut brief = ProjectBrief::from(with);
+    // The read model says only that it is stale: `project_brief` reads since when.
+    assert_eq!(brief.overview_stale_since, None);
+    let text = render_markdown_with_offset(&brief, utc);
+    assert!(!text.contains("latest changes"));
+    brief.overview_stale_since = Some(AT);
+    let text = render_markdown_with_offset(&brief, utc);
+    assert!(
+        text.contains(
+            "The portal ships in December. [2]\n\nThe overview was written before the latest \
+             changes (since 2026-11-24); the lists below are current.\n\n"
+        ),
+        "{text}"
+    );
+    assert_eq!(
+        serde_json::to_value(&brief).unwrap()["overviewStaleSince"],
+        json!(AT)
+    );
+}
+
+#[test]
 fn a_blank_description_is_not_said() {
     let mut blank = page(Vec::new());
     blank.project.description = " \n ".into();

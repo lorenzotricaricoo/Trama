@@ -148,16 +148,26 @@ pub fn jobs_changed<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Queued and running jobs, to show progress after the window opens. Jobs that wait
-/// for their source in the trash are left out.
+/// Queued and running jobs, to show progress after the window opens, then the failures
+/// still worth trying again, also those of earlier runs of the app (#380,
+/// `Library::recent_failed_jobs`): the pages and the pill offer the same message and *Try
+/// again* after a restart as before it. Jobs that wait for their source in the trash, and
+/// failures on a source in the trash, are left out.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn active_jobs(app: AppHandle) -> CommandResult<Vec<JobPayload>> {
-    with_library(app, |library| {
-        let jobs = library.active_jobs_outside_the_trash()?;
-        Ok(jobs.iter().map(|job| JobPayload::new(job, None)).collect())
-    })
-    .await
+    with_library(app, |library| Ok(jobs_to_show(library)?)).await
+}
+
+/// What [`active_jobs`] answers.
+fn jobs_to_show(library: &Library) -> trama_core::storage::Result<Vec<JobPayload>> {
+    let active = library.active_jobs_outside_the_trash()?;
+    let failed = library.recent_failed_jobs()?;
+    Ok(active
+        .iter()
+        .chain(&failed)
+        .map(|job| JobPayload::new(job, None))
+        .collect())
 }
 
 /// Queues a failed or cancelled job again. A transcription whose audio was deleted is
@@ -370,6 +380,48 @@ mod tests {
         assert_eq!(json["page"]["subjectId"], person.to_string());
         assert_eq!(json["page"]["name"], "Giulia Rossi");
         assert!(json["source"].is_null());
+    }
+
+    /// #380: after a restart the interface reads the failures still worth trying again with
+    /// the active jobs, so a page and the pill say why and offer *Try again* as before.
+    #[test]
+    fn the_jobs_shown_after_a_restart_keep_the_failures_still_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Library");
+        let (failed, superseded, waiting) = {
+            let mut library = Library::open(&root).unwrap();
+            let fail = |library: &mut Library, kind: JobKind, target: Id, code: &str| {
+                let job = library.enqueue_job(kind, target).unwrap();
+                library.claim_job(&[kind]).unwrap().unwrap();
+                library.fail_job(job.id, code, "detail", false).unwrap()
+            };
+            let note = library.create_note("Kickoff", "Some words").unwrap().id;
+            let failed = fail(&mut library, JobKind::Curate, note, "auth_failed");
+            // A failed summary tried again since, and done: nothing to show.
+            let other = library.create_note("Later", "More words").unwrap().id;
+            let superseded = fail(&mut library, JobKind::Summarize, other, "network");
+            let again = library.enqueue_job(JobKind::Summarize, other).unwrap();
+            library.claim_job(&[JobKind::Summarize]).unwrap().unwrap();
+            library.finish_job(again.id).unwrap();
+            // A failure on a source in the trash is not shown either.
+            let trashed = library.create_note("Old", "Gone").unwrap().id;
+            fail(&mut library, JobKind::Curate, trashed, "auth_failed");
+            library.trash(trashed).unwrap();
+            let waiting = library.enqueue_job(JobKind::Curate, other).unwrap();
+            (failed, superseded, waiting)
+        };
+
+        let library = Library::open(&root).unwrap();
+        let shown = jobs_to_show(&library).unwrap();
+        let ids: Vec<&str> = shown.iter().map(|job| job.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [waiting.id.to_string(), failed.id.to_string()],
+            "{shown:#?}"
+        );
+        assert!(!ids.contains(&superseded.id.to_string().as_str()));
+        assert_eq!(shown[1].state, "failed");
+        assert_eq!(shown[1].error_code.as_deref(), Some("auth_failed"));
     }
 
     #[test]

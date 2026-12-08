@@ -116,6 +116,55 @@ fn a_project_the_user_links_shows_as_theirs() {
     );
 }
 
+/// #380: why the last reading and the last summary failed is in the read model, from the
+/// jobs, so a page says it after a restart too; a retry clears it.
+#[test]
+fn a_failed_read_and_summary_say_why_from_their_jobs() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let kickoff = {
+        let mut library = trama_core::storage::Library::open(dir.path()).unwrap();
+        let (kickoff, _) = meeting(&mut library, &["Hello"]);
+        let page = source_knowledge(&library, kickoff).unwrap();
+        assert_eq!(
+            (page.curator_error_code, page.summary_error_code),
+            (None, None)
+        );
+        for (kind, code) in [
+            (JobKind::Summarize, "invalid_json"),
+            (JobKind::Curate, "auth_failed"),
+        ] {
+            let job = library.enqueue_job(kind, kickoff).unwrap();
+            library.claim_job(&[kind]).unwrap().unwrap();
+            library
+                .fail_job(job.id, code, "the model said something", false)
+                .unwrap();
+        }
+        kickoff
+    };
+
+    // After a restart.
+    let mut library = trama_core::storage::Library::open(dir.path()).unwrap();
+    let page = source_knowledge(&library, kickoff).unwrap();
+    assert_eq!(page.curator, "failed");
+    assert_eq!(page.curator_error_code.as_deref(), Some("auth_failed"));
+    assert_eq!(page.summary_error_code.as_deref(), Some("invalid_json"));
+    let json = serde_json::to_value(&page).unwrap();
+    assert_eq!(json["curatorErrorCode"], "auth_failed");
+    assert_eq!(json["summaryErrorCode"], "invalid_json");
+    assert!(!json.to_string().contains("the model said"));
+
+    let curate = page.curator_job_id.unwrap().parse().unwrap();
+    library.retry_job(curate).unwrap();
+    let page = source_knowledge(&library, kickoff).unwrap();
+    assert_eq!(page.curator, "queued");
+    assert_eq!(page.curator_error_code, None);
+    assert_eq!(page.summary_error_code.as_deref(), Some("invalid_json"));
+    // A new summary asked for replaces the failed one.
+    library.enqueue_job(JobKind::Summarize, kickoff).unwrap();
+    let page = source_knowledge(&library, kickoff).unwrap();
+    assert_eq!(page.summary_error_code, None);
+}
+
 /// #200: a read the user cancelled says so, with the job to try again, even though
 /// the run it started is failed; a retry makes it queued again.
 #[test]

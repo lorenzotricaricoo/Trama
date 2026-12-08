@@ -11,8 +11,11 @@ export const commands = {
 	/**  The interface locale negotiated by the core, so the shell and the frontend agree. */
 	appLocale: (options?: InvokeOptions) => __TAURI_INVOKE<string>("app_locale", undefined, options),
 	/**
-	 *  Queued and running jobs, to show progress after the window opens. Jobs that wait
-	 *  for their source in the trash are left out.
+	 *  Queued and running jobs, to show progress after the window opens, then the failures
+	 *  still worth trying again, also those of earlier runs of the app (#380,
+	 *  `Library::recent_failed_jobs`): the pages and the pill offer the same message and *Try
+	 *  again* after a restart as before it. Jobs that wait for their source in the trash, and
+	 *  failures on a source in the trash, are left out.
 	 */
 	activeJobs: (options?: InvokeOptions) => __TAURI_INVOKE<JobPayload[]>("active_jobs", undefined, options),
 	/**
@@ -1677,6 +1680,17 @@ export type SourceKnowledge = {
 	 *  it is queued or running, and retries it once cancelled or failed.
 	 */
 	curatorJobId: string | null,
+	/**
+	 *  Why the curator's last reading failed, when `curator` is `failed` and its job
+	 *  failed: the job's error code, which the interface translates (#380). Stored with
+	 *  the job, so it is known after a restart too.
+	 */
+	curatorErrorCode: string | null,
+	/**
+	 *  Why the latest summary job of the source failed, when it did and nothing replaced
+	 *  it since: its error code (#380). Empty while it is queued, running or done.
+	 */
+	summaryErrorCode: string | null,
 	/**  The projects it belongs to, by name. */
 	projects: LinkedProject[],
 	/**  The people it mentions and the owners of its actions, by name; not the user. */

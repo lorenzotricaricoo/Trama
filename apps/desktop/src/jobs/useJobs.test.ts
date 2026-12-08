@@ -1,12 +1,15 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   applyJob,
   JOB_EVENT,
   JOBS_CHANGED_EVENT,
+  JobsContext,
   reloadJobs,
   SOURCE_IN_TRASH,
+  useFailedJobCode,
   useJobs,
   type Job,
 } from './useJobs';
@@ -125,7 +128,51 @@ describe('reloadJobs', () => {
   });
 });
 
+describe('useFailedJobCode', () => {
+  function code(jobs: Job[], jobId: string | null, stored?: string | null) {
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(JobsContext.Provider, { value: jobs }, children);
+    return renderHook(() => useFailedJobCode(jobId, stored), { wrapper }).result.current;
+  }
+
+  it('says the code of a failed job in the list', () => {
+    const failed = job({ state: 'failed', errorCode: 'auth_failed' });
+    expect(code([failed], 'job-1')).toBe('auth_failed');
+    expect(code([failed], 'job-1', 'stored_code')).toBe('auth_failed');
+  });
+
+  it('says nothing once the job in the list is tried again, whatever was stored', () => {
+    expect(code([job({ state: 'queued' })], 'job-1', 'auth_failed')).toBeNull();
+  });
+
+  it('falls back on the stored code for a job the list does not hold (#380)', () => {
+    expect(code([], 'job-1', 'auth_failed')).toBe('auth_failed');
+    expect(code([], 'job-1')).toBeNull();
+    expect(code([], null, null)).toBeNull();
+  });
+});
+
 describe('useJobs', () => {
+  it('keeps a failure of an earlier run read at start, until it is tried again (#380)', async () => {
+    const earlier = job({ id: 'job-7', kind: 'curate', state: 'failed', errorCode: 'auth_failed' });
+    tauri.invoke.mockResolvedValueOnce([job(), earlier]);
+    const { result } = renderHook(() => useJobs());
+    await waitFor(() => {
+      expect(result.current).toEqual([job(), earlier]);
+    });
+    // A reload keeps it, read again or not.
+    tauri.invoke.mockResolvedValueOnce([]);
+    await act(async () => {
+      tauri.handlers.get(JOBS_CHANGED_EVENT)?.({ payload: null });
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(result.current).toEqual([earlier]);
+    });
+    emit({ ...earlier, state: 'queued', errorCode: null });
+    expect(result.current).toEqual([{ ...earlier, state: 'queued', errorCode: null }]);
+  });
+
   it('loads active jobs, then follows progress events', async () => {
     tauri.invoke.mockResolvedValue([job()]);
     const { result, unmount } = renderHook(() => useJobs());

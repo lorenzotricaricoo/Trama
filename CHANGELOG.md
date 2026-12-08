@@ -130,6 +130,22 @@ release ([releasing](docs/development/releasing.md)).
   which action it closes, it records nothing, as before. Every such change is in the
   item's history, names the meeting it came from, and can be undone; an action you open
   again stays open. Not yet measured on real meetings with a paid model.
+- Work that stopped half way is picked up, and a failure is still explained after a
+  restart ([#380](https://github.com/lorenzotricaricoo/Trama/issues/380)):
+  - a meeting whose recording was cut short because Trama or the computer stopped is
+    transcribed the next time Trama opens, as far as the audio goes, and its page says
+    that the recording was interrupted. If less than a second of audio was saved, the
+    meeting says there was not enough to transcribe;
+  - a project or person page whose writing failed or was cancelled is written again on
+    its own, an hour later, then two, then four, and then waits for the next change; never
+    while no model writes pages or the monthly budget is used up;
+  - the project brief Claude reads, and what it reads about a person, say when the
+    overview was written before the latest changes, and since when: the lists that follow
+    are up to date;
+  - after a restart, a source whose reading or summary failed still says why and offers
+    the same next step, and the button in the top bar still lists what failed;
+  - a job whose result could not be saved at once is saved after a moment, instead of
+    being run again at the next start.
 
 - When your library can't be opened, Trama now says why and what to do, and never starts
   working in another library without telling you

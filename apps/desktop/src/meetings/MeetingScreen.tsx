@@ -541,7 +541,12 @@ export default function MeetingScreen({
           </div>
         );
       case 'ready':
-        return null;
+        // A recording cut short by a crash, transcribed as far as it went (#380).
+        return meeting.errorCode === 'recording_interrupted' ? (
+          <div className="mt-status" data-cut-short>
+            <span className="mt-status-text">{t('meeting-recording-cut-short')}</span>
+          </div>
+        ) : null;
     }
   })();
 

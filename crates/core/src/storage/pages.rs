@@ -30,6 +30,22 @@ pub const PAGE_WRITE_DELAY_MS: i64 = 2 * 60 * 1000;
 /// Longest a stale page waits while changes keep coming.
 pub const PAGE_WRITE_MAX_DELAY_MS: i64 = 15 * 60 * 1000;
 
+/// Delay before a stale page whose write failed or was cancelled is tried again
+/// ([`Library::pages_to_write`]); it doubles after each failed write.
+pub const PAGE_RETRY_BASE_MS: i64 = 60 * 60 * 1000;
+
+/// Failed or cancelled writes of a page, since it went stale, after which it is no longer
+/// tried again on its own: it waits for a change, or for the user's *Try again*. With the
+/// delays of [`page_retry_delay`], the last retry comes seven hours after the first
+/// failure.
+pub const PAGE_WRITE_MAX_FAILURES: u32 = 4;
+
+/// Delay before writing a stale page again after its `failures`-th failed or cancelled
+/// write: one hour, then two, then four.
+pub fn page_retry_delay(failures: u32) -> i64 {
+    PAGE_RETRY_BASE_MS << failures.saturating_sub(1).min(20)
+}
+
 text_enum! {
     /// What a page is about.
     PageSubject {
@@ -439,25 +455,59 @@ impl Library {
     /// or running, oldest first: what the runner's sweep queues. None while no model is
     /// chosen for the `page_writing` task.
     ///
-    /// A page whose write failed or was cancelled after it went stale is left out: each
-    /// try costs a model call, so it waits until a change touches it again, which marks it
-    /// stale anew ([`touch_page`]) and queues the job itself.
+    /// A page whose write failed or was cancelled after it went stale is tried again
+    /// (#380), since nothing else would write it until a change touches it: after
+    /// [`page_retry_delay`] from its last failed write, and only while it failed fewer
+    /// than [`PAGE_WRITE_MAX_FAILURES`] times since it went stale, so a page that keeps
+    /// failing is not paid for forever. The failed and cancelled `write_page` jobs are the
+    /// count: a change that touches the page marks it stale anew ([`touch_page`]), which
+    /// starts the count again. No page is tried again while the monthly budget refuses
+    /// the calls: its write would only wait in the queue.
     pub fn pages_to_write(&self) -> Result<Vec<Id>> {
         if !page_writer_chosen(&self.conn)? {
             return Ok(Vec::new());
         }
-        let settled = self.now() - PAGE_WRITE_DELAY_MS;
+        let now = self.now();
+        let settled = now - PAGE_WRITE_DELAY_MS;
         let mut stmt = self.conn.prepare_cached(
-            "SELECT p.id FROM page p
+            "SELECT p.id, COUNT(j.id), MAX(j.updated_at) FROM page p
+             LEFT JOIN job j ON j.kind = 'write_page' AND j.target_id = p.id
+                            AND j.state IN ('failed', 'cancelled')
+                            AND j.updated_at >= p.stale_since
              WHERE p.stale_since IS NOT NULL AND p.stale_since <= ?1
-               AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = 'write_page'
-                               AND j.target_id = p.id AND j.state IN ('queued', 'running'))
-               AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = 'write_page'
-                               AND j.target_id = p.id AND j.state IN ('failed', 'cancelled')
-                               AND j.updated_at >= p.stale_since)
+               AND NOT EXISTS (SELECT 1 FROM job a WHERE a.kind = 'write_page'
+                               AND a.target_id = p.id AND a.state IN ('queued', 'running'))
+             GROUP BY p.id
              ORDER BY p.stale_since, p.id",
         )?;
-        let rows = stmt.query_map([settled], |row| row.get::<_, String>(0))?;
-        rows.map(|id| super::parse_id(&id?)).collect()
+        let rows = stmt
+            .query_map([settled], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, u32>(1)?,
+                    row.get::<_, Option<Timestamp>>(2)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut budget_blocks: Option<bool> = None;
+        let mut due = Vec::new();
+        for (id, failures, last_failed) in rows {
+            if failures > 0 {
+                if failures >= PAGE_WRITE_MAX_FAILURES
+                    || last_failed.unwrap_or(now) + page_retry_delay(failures) > now
+                {
+                    continue;
+                }
+                let blocks = match budget_blocks {
+                    Some(blocks) => blocks,
+                    None => *budget_blocks.insert(self.budget_status()?.blocks_calls()),
+                };
+                if blocks {
+                    continue;
+                }
+            }
+            due.push(super::parse_id(&id)?);
+        }
+        Ok(due)
     }
 }

@@ -349,13 +349,17 @@ fn start_core<R: Runtime>(
             recovery.interrupted_recordings.len()
         );
     }
-    // A recording cut short by the stop: its headers count only up to the last
-    // checkpoint, so the page would play, and a new transcription read, less than the
-    // files hold.
-    for &id in &recovery.interrupted_recordings {
-        if trama_core::capture::repair_meeting_audio(library.root(), id).is_err() {
-            trama_core::diagnostic!("WARN", "cannot repair the audio of meeting {id}");
-        }
+    // A recording cut short by the stop: its audio is repaired, then transcribed as a
+    // stopped recording would be when it holds enough (#380), before the runner starts.
+    if !recovery.interrupted_recordings.is_empty() {
+        let picked = trama_core::capture::pick_up_interrupted_recordings(&mut library);
+        trama_core::diagnostic!(
+            "INFO",
+            "interrupted recordings: {} queued for transcription, {} without audio, {} left failed",
+            picked.transcribed.len(),
+            picked.without_audio.len(),
+            picked.left.len()
+        );
     }
     let library = Arc::new(Mutex::new(library));
     // The transcription model is loaded from the folder the model manager downloads into.

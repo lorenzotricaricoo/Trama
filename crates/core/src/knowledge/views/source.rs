@@ -41,6 +41,13 @@ pub struct SourceKnowledge {
     /// The curator's latest job on the source, if it has one: the page cancels it while
     /// it is queued or running, and retries it once cancelled or failed.
     pub curator_job_id: Option<String>,
+    /// Why the curator's last reading failed, when `curator` is `failed` and its job
+    /// failed: the job's error code, which the interface translates (#380). Stored with
+    /// the job, so it is known after a restart too.
+    pub curator_error_code: Option<String>,
+    /// Why the latest summary job of the source failed, when it did and nothing replaced
+    /// it since: its error code (#380). Empty while it is queued, running or done.
+    pub summary_error_code: Option<String>,
     /// The projects it belongs to, by name.
     pub projects: Vec<LinkedProject>,
     /// The people it mentions and the owners of its actions, by name; not the user.
@@ -49,13 +56,17 @@ pub struct SourceKnowledge {
     pub items: Vec<ItemView>,
 }
 
-/// The curator's latest job on a source, if any.
-fn latest_curate_job(library: &Library, source_id: Id) -> Result<Option<Job>> {
-    Ok(library
-        .jobs_for(source_id)?
-        .into_iter()
-        .filter(|job| job.kind == JobKind::Curate)
-        .max_by_key(|job| job.created_at))
+/// The latest job of `kind` on a source, if any.
+fn latest_job(jobs: &[Job], kind: JobKind) -> Option<&Job> {
+    jobs.iter()
+        .filter(|job| job.kind == kind)
+        .max_by_key(|job| (job.created_at, job.id))
+}
+
+/// The error code of `job` when it failed.
+fn failure(job: Option<&Job>) -> Option<String> {
+    job.filter(|job| job.state == JobState::Failed)
+        .and_then(|job| job.error_code.clone())
 }
 
 /// Whether a failed `curate` job was the read that places the items of a source with
@@ -224,10 +235,18 @@ pub fn source_knowledge(library: &Library, id: Id) -> ViewResult<SourceKnowledge
     }
     people.sort_by(|a, b| compare_names(&a.name, &b.name).then(a.id.cmp(&b.id)));
 
-    let latest = latest_curate_job(library, id)?;
+    let jobs = library.jobs_for(id)?;
+    let latest = latest_job(&jobs, JobKind::Curate);
+    let curator = curator_state(library, id, latest)?;
     Ok(SourceKnowledge {
-        curator: curator_state(library, id, latest.as_ref())?,
+        curator,
         curator_job_id: latest.map(|job| job.id.to_string()),
+        curator_error_code: if curator == "failed" {
+            failure(latest)
+        } else {
+            None
+        },
+        summary_error_code: failure(latest_job(&jobs, JobKind::Summarize)),
         projects,
         people: people.into_iter().map(PersonView::from).collect(),
         items,

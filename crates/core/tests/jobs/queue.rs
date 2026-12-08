@@ -243,3 +243,53 @@ fn jobs_wait_while_their_source_is_in_the_trash_and_go_with_it() {
     library.purge_trash(clock.now()).unwrap();
     assert!(library.active_jobs().unwrap().is_empty());
 }
+
+/// Fails a new job of `kind` on `target` for good with `code`.
+fn failed(library: &mut Library, kind: JobKind, target: Id, code: &str) -> Job {
+    let job = library.enqueue_job(kind, target).unwrap();
+    library.claim_job(&[kind]).unwrap().unwrap();
+    library.fail_job(job.id, code, "", false).unwrap()
+}
+
+#[test]
+fn recent_failures_are_the_latest_of_each_kind_and_target_bounded() {
+    // #380: what the interface reads after a restart to offer *Try again*.
+    let (_dir, clock, mut library) = library();
+    let a = meeting(&mut library);
+    let b = meeting(&mut library);
+    let old = failed(&mut library, JobKind::Summarize, a, "network");
+    clock.advance(FAILED_JOBS_MAX_AGE_MS + 1);
+    let summary = failed(&mut library, JobKind::Summarize, b, "auth_failed");
+    // Retried by the user, the same job fails again: it is still the latest.
+    library.retry_job(summary.id).unwrap();
+    library.claim_job(&[JobKind::Summarize]).unwrap().unwrap();
+    library
+        .fail_job(summary.id, "invalid_json", "", false)
+        .unwrap();
+    // Another kind on the same source is its own failure; a later job of the same kind
+    // supersedes one, even before it is done.
+    let curation = failed(&mut library, JobKind::Curate, b, "auth_failed");
+    let gone = failed(&mut library, JobKind::Curate, a, "auth_failed");
+    library.enqueue_job(JobKind::Curate, a).unwrap();
+    let recent = library.recent_failed_jobs().unwrap();
+    let ids: Vec<Id> = recent.iter().map(|job| job.id).collect();
+    // `old` failed more than a week ago: history, not work to do.
+    assert_eq!(ids, [summary.id, curation.id]);
+    assert!(!ids.contains(&old.id) && !ids.contains(&gone.id));
+    assert_eq!(recent[0].error_code.as_deref(), Some("invalid_json"));
+
+    // Bounded: the newest only.
+    for _ in 0..FAILED_JOBS_MAX + 3 {
+        let target = meeting(&mut library);
+        clock.advance(1);
+        failed(&mut library, JobKind::Summarize, target, "network");
+    }
+    let recent = library.recent_failed_jobs().unwrap();
+    assert_eq!(recent.len(), FAILED_JOBS_MAX as usize);
+    assert!(
+        recent
+            .windows(2)
+            .all(|w| w[0].finished_at <= w[1].finished_at)
+    );
+    assert!(!recent.iter().any(|job| job.id == summary.id));
+}

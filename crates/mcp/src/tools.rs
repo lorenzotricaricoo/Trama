@@ -70,7 +70,9 @@ const TOOLS: [Tool; 6] = [
         description: "The brief of one project, built from the user's meetings and notes: \
             goal, requirements, decisions with their date, open actions with owner and due \
             date, open questions and people, each with numbered citations of its sources. \
-            What the library does not record is listed as missing.",
+            When the overview was written before the latest changes it says since when \
+            (`overviewStaleSince`): the lists are current. What the library does not \
+            record is listed as missing.",
         params: &[("project", project_id, true)],
     },
     Tool {
@@ -101,8 +103,9 @@ const TOOLS: [Tool; 6] = [
     Tool {
         name: "person",
         title: "Person",
-        description: "What is known about a person: role, other names, projects, open \
-            actions and the sources they appear in.",
+        description: "What is known about a person: role, other names, the overview of \
+            their page (and since when it misses the latest changes, `overviewStaleSince`), \
+            projects, open actions and the sources they appear in.",
         params: &[("person", person_id, true)],
     },
 ];

@@ -5323,6 +5323,7 @@
   },
   "source_knowledge:kickoff": {
     "curator": "done",
+    "curatorErrorCode": null,
     "curatorJobId": null,
     "items": [
       {
@@ -5453,10 +5454,12 @@
         "name": "Atlas",
         "updatedAt": 1800003060000
       }
-    ]
+    ],
+    "summaryErrorCode": null
   },
   "source_knowledge:review": {
     "curator": "queued",
+    "curatorErrorCode": null,
     "curatorJobId": "#1",
     "items": [],
     "people": [
@@ -5487,10 +5490,12 @@
         "name": "Atlas",
         "updatedAt": 1800003060000
       }
-    ]
+    ],
+    "summaryErrorCode": null
   },
   "source_knowledge:roles": {
     "curator": "none",
+    "curatorErrorCode": null,
     "curatorJobId": null,
     "items": [
       {
@@ -5531,7 +5536,8 @@
         "name": "Old archive",
         "updatedAt": 1800000300000
       }
-    ]
+    ],
+    "summaryErrorCode": null
   },
   "source_knowledge:trashed": {
     "error": "source_not_found"

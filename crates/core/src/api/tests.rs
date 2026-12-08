@@ -643,6 +643,124 @@ fn person_gives_the_role_projects_and_open_actions() {
     );
 }
 
+/// Writes a version of the page of `subject` that says `text` in `section`, citing `item`,
+/// and takes its stale mark, as the page writer does.
+fn write_page(
+    library: &mut Library,
+    kind: crate::storage::PageSubject,
+    subject: Id,
+    section: &str,
+    text: &str,
+    item: Id,
+) {
+    let page = library.page_for(kind, subject).unwrap().unwrap();
+    library
+        .add_page_version(
+            page.id,
+            &crate::storage::NewPageVersion {
+                body: format!("## {section}\n{text} [item:{item}]\n"),
+                language: "en".into(),
+                model: "test".into(),
+                prompt_version: "test".into(),
+                sections: Default::default(),
+                citations: vec![crate::storage::PageCitation::Item(item)],
+            },
+        )
+        .unwrap();
+    library.take_page_stale(page.id).unwrap();
+}
+
+#[test]
+fn an_overview_written_before_the_latest_changes_says_so_and_since_when() {
+    use crate::storage::PageSubject;
+    let mut f = fixture();
+    let items = f
+        .library
+        .items(&crate::storage::ItemFilter::default())
+        .unwrap();
+    let id_of = |text: &str| {
+        items
+            .iter()
+            .find(|found| found.item.text == text)
+            .unwrap()
+            .item
+            .id
+    };
+    let (decision, action) = (
+        id_of("OAuth for the portal login"),
+        id_of("Send the test keys"),
+    );
+    let pages = [
+        (
+            "project_brief",
+            json!({"project": f.project.to_string()}),
+            PageSubject::Project,
+            f.project,
+            "The portal signs in with OAuth.",
+        ),
+        (
+            "person",
+            json!({"person": f.person.to_string()}),
+            PageSubject::Person,
+            f.person,
+            "Giulia sends the test keys.",
+        ),
+    ];
+    write_page(
+        &mut f.library,
+        PageSubject::Project,
+        f.project,
+        "goal",
+        pages[0].4,
+        decision,
+    );
+    write_page(
+        &mut f.library,
+        PageSubject::Person,
+        f.person,
+        "work",
+        pages[1].4,
+        action,
+    );
+
+    for (method, params, kind, subject, overview) in pages {
+        // Up to date: the overview, cited, and nothing about when it was written.
+        let answer = ok(&f.library, method, params.clone());
+        assert!(
+            answer.text.contains(&format!("{overview} [1 · 00:0")),
+            "{method}: {}",
+            answer.text
+        );
+        assert!(!answer.text.contains("written before the latest changes"));
+        assert_eq!(answer.data["overviewStaleSince"], Value::Null, "{method}");
+
+        // Something it is written from changed since: it says so, and since when; the
+        // lists are current.
+        let since = f
+            .library
+            .mark_page_stale(kind, subject)
+            .unwrap()
+            .stale_since
+            .unwrap();
+        let day =
+            crate::storage::date_of(since, crate::curator::job::local_utc_offset_minutes(since));
+        let answer = ok(&f.library, method, params);
+        assert!(
+            answer.text.contains(&format!("{overview} [1 · 00:0")),
+            "{method}"
+        );
+        assert!(
+            answer.text.contains(&format!(
+                "The overview was written before the latest changes (since {day}); the lists \
+                 below are current."
+            )),
+            "{method}: {}",
+            answer.text
+        );
+        assert_eq!(answer.data["overviewStaleSince"], json!(since), "{method}");
+    }
+}
+
 #[test]
 fn every_error_has_its_code() {
     let f = fixture();

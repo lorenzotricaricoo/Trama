@@ -437,3 +437,89 @@ fn delete_audio_removes_files_and_keeps_the_transcript() {
     assert!(library.meeting(target).unwrap().audio_deleted_at.is_some());
     assert_eq!(library.segments(version.id).unwrap()[0].text, "resta");
 }
+
+/// A database where marking a job `done` fails the next `refusals` times, as a database
+/// busy for a moment would; a connection of the test's own.
+fn refuse_done(dir: &TempDir, refusals: u32) -> rusqlite::Connection {
+    let database = rusqlite::Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+    database
+        .execute_batch(&format!(
+            "CREATE TABLE refusals (n INTEGER NOT NULL);
+             INSERT INTO refusals VALUES ({refusals});
+             CREATE TRIGGER refuse_done BEFORE UPDATE OF state ON job
+             WHEN NEW.state = 'done' AND (SELECT n FROM refusals) > 0
+             BEGIN
+                 UPDATE refusals SET n = n - 1;
+                 SELECT RAISE(FAIL, 'injected failure');
+             END;"
+        ))
+        .unwrap();
+    database
+}
+
+fn refusals_left(database: &rusqlite::Connection) -> i64 {
+    database
+        .query_row("SELECT n FROM refusals", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn an_outcome_that_cannot_be_stored_at_once_is_stored_after_a_short_wait() {
+    // #380: the job did its work; storing that it is done fails twice, then works.
+    let (dir, _, library) = library();
+    let database = refuse_done(&dir, 2);
+    let library = Arc::new(Mutex::new(library));
+    let runs = Arc::new(AtomicU32::new(0));
+    let (sink, events) = Events::sink_with(PATIENCE);
+    let runner = Runner::start(
+        Arc::clone(&library),
+        vec![Arc::new(Flaky {
+            failures: 0,
+            error: JobError::permanent("unused", ""),
+            runs: Arc::clone(&runs),
+        })],
+        sink,
+    );
+    let target = meeting(&mut lock(&library));
+    let job = runner.enqueue(JobKind::Summarize, target).unwrap();
+    events.wait_for(state_is(job.id, JobState::Done));
+    runner.stop();
+    assert_eq!(refusals_left(&database), 0);
+    assert_eq!(lock(&library).job(job.id).unwrap().state, JobState::Done);
+    // Run once: its outcome was kept while it was stored.
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn an_outcome_that_cannot_be_stored_leaves_the_job_to_the_next_start() {
+    // Storing keeps failing: after its few tries the runner moves on, the job stays
+    // `running` (nothing else claims it), and the next start queues it again.
+    let (dir, _, library) = library();
+    let database = refuse_done(&dir, 100);
+    let library = Arc::new(Mutex::new(library));
+    let runs = Arc::new(AtomicU32::new(0));
+    let (sink, _events) = Events::sink_with(PATIENCE);
+    let runner = Runner::start(
+        Arc::clone(&library),
+        vec![Arc::new(Flaky {
+            failures: 0,
+            error: JobError::permanent("unused", ""),
+            runs: Arc::clone(&runs),
+        })],
+        sink,
+    );
+    let target = meeting(&mut lock(&library));
+    let job = runner.enqueue(JobKind::Summarize, target).unwrap();
+    assert!(runner.wait_idle(PATIENCE));
+    runner.stop();
+    // The first try and three more.
+    assert_eq!(refusals_left(&database), 96);
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+    assert_eq!(lock(&library).job(job.id).unwrap().state, JobState::Running);
+    drop(runner);
+    drop(library);
+
+    let library = Library::open(dir.path()).unwrap();
+    assert_eq!(library.recovery().requeued_jobs, [job.id]);
+    assert_eq!(library.job(job.id).unwrap().state, JobState::Queued);
+}

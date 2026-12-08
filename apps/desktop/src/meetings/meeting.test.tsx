@@ -285,6 +285,28 @@ describe('Meeting page (flow F4)', () => {
     expect(commands('retranscribe')).toEqual([{ cmd: 'retranscribe', args: { id: MEETING_ID } }]);
   });
 
+  it('says a recording cut short by a crash is transcribed as far as it went', async () => {
+    core.meeting = meeting({ status: 'ready', errorCode: 'recording_interrupted' });
+    show();
+    expect(
+      await screen.findByText('This recording was interrupted: what was captured is transcribed.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says a recording cut short before it saved enough audio has nothing to transcribe', async () => {
+    core.summary = null;
+    core.meeting = meeting({
+      status: 'failed',
+      errorCode: 'recording_interrupted_no_audio',
+      segments: [],
+    });
+    show();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The app closed while recording, before it saved enough audio to transcribe.',
+    );
+  });
+
   it('says the recording was not saved, and transcribes its audio again', async () => {
     core.summary = null;
     core.meeting = meeting({
@@ -392,6 +414,8 @@ function knowledge(overrides: Partial<SourceKnowledge> = {}): SourceKnowledge {
   return {
     curator: 'done',
     curatorJobId: null,
+    curatorErrorCode: null,
+    summaryErrorCode: null,
     projects: [{ ...ATLAS, by: 'curator' }],
     people: [{ id: 'u1', name: 'Giulia Rossi', role: '', isMe: false, aliases: [] }],
     items: [
@@ -887,7 +911,37 @@ describe('Meeting page: a failure offers what to do next (#353)', () => {
     expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'job-4' } }]);
   });
 
-  it("tries the curator's failed reading again after a restart, with the generic message", async () => {
+  it("names why the curator's reading failed after a restart, from what the core stored", async () => {
+    // #380: the job is not in this session's list; the read model keeps its code.
+    core.knowledge = knowledge({
+      curator: 'failed',
+      curatorJobId: 'job-4',
+      curatorErrorCode: 'auth_failed',
+      items: [],
+      projects: [],
+      people: [],
+    });
+    const { user, openSettings } = showInShell([]);
+    const aside = await screen.findByRole('complementary', { name: /curator.s work/ });
+    expect(await within(aside).findByText(/refused the curator/)).toBeInTheDocument();
+    expect(within(aside).getByText('Code: auth_failed')).toBeInTheDocument();
+    await user.click(within(aside).getByRole('button', { name: 'Open Providers and models' }));
+    expect(openSettings).toHaveBeenCalledWith('providers');
+    await user.click(within(aside).getByRole('button', { name: /^Try again/ }));
+    expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'job-4' } }]);
+  });
+
+  it('says why the summary failed after a restart, from the failures the core still offers', async () => {
+    // #380: the list read at start holds the failure of an earlier run.
+    core.summary = null;
+    const { user } = showInShell([failedJob({ id: 'job-9', errorCode: 'auth_failed' })]);
+    const summary = await screen.findByRole('region', { name: 'Summary' });
+    expect(within(summary).getByText('Code: auth_failed')).toBeInTheDocument();
+    await user.click(within(summary).getByRole('button', { name: 'Try again' }));
+    expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'job-9' } }]);
+  });
+
+  it("tries the curator's failed reading again without a stored reason, with the generic message", async () => {
     core.knowledge = knowledge({
       curator: 'failed',
       curatorJobId: 'job-4',

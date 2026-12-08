@@ -20,6 +20,7 @@
 
 mod backend;
 mod convert;
+mod interrupted;
 mod rate;
 mod recorder;
 mod timing;
@@ -34,6 +35,9 @@ pub mod windows;
 use std::fmt;
 
 pub use backend::{ActiveStream, CaptureBackend, FaultReporter, FrameSink};
+pub use interrupted::{
+    InterruptedRecordings, MIN_INTERRUPTED_AUDIO_MS, pick_up_interrupted_recordings,
+};
 pub use recorder::{
     Recording, RecordingOptions, RecordingSummary, TrackSummary, Tuning, repair_meeting_audio,
 };

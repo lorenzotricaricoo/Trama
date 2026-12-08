@@ -9,6 +9,7 @@ const MEETING_ERRORS: Record<string, string> = {
   language_unsupported: 'meeting-error-language-unsupported',
   transcription_cancelled: 'meeting-error-cancelled',
   recording_interrupted: 'meeting-error-recording-interrupted',
+  recording_interrupted_no_audio: 'meeting-error-recording-interrupted-no-audio',
   write_failed: 'meeting-error-write-failed',
   storage_failed: 'meeting-error-storage-failed',
 };

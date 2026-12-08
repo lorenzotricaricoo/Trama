@@ -7,10 +7,11 @@ use serde_json::{Value, json};
 use super::{Answer, ApiError, ErrorCode, excerpt_markdown, excerpt_plain};
 use crate::curator::job::local_utc_offset_minutes;
 use crate::knowledge::brief::markdown::{
-    clock, entry_line, person_name, source_lines, source_name,
+    cites, clock, entry_line, person_name, source_lines, source_name, stale_overview,
 };
 use crate::knowledge::brief::{
-    self, BriefEntry, entry_of, plain_markdown, render_markdown, source_numbers,
+    self, BriefEntry, entry_of, overview_stale_since, overview_statements, plain_markdown,
+    render_markdown, source_numbers,
 };
 use crate::knowledge::views::lists::project_rows;
 use crate::knowledge::views::pages::person_page;
@@ -599,11 +600,14 @@ fn project_of(projects: &[ProjectView], id: Option<&str>) -> Value {
         )
 }
 
-/// What is known about a person: role, other names, projects, open actions with their
+/// What is known about a person: role, other names, the overview the page writer keeps
+/// (and since when it misses the latest changes, #380), projects, open actions with their
 /// citations, and the sources those point to. A removed person is `not_found`.
 pub fn person(library: &Library, id: Id) -> Result<Answer, ApiError> {
     let page = person_page(library, id)?;
+    let stale_since = overview_stale_since(library, page.overview.as_ref())?;
     let numbers = source_numbers(&page.sources);
+    let overview = overview_statements(page.overview.as_ref(), &numbers);
     // They own every action of the page: the data says so on each, as a brief does.
     let owner: HashMap<&str, &PersonView> =
         HashMap::from([(page.person.id.as_str(), &page.person)]);
@@ -618,7 +622,13 @@ pub fn person(library: &Library, id: Id) -> Result<Answer, ApiError> {
         .collect();
     let cited: HashSet<u32> = actions
         .iter()
-        .flat_map(|entry| entry.citations.iter().map(|citation| citation.source))
+        .flat_map(|entry| entry.citations.iter())
+        .chain(
+            overview
+                .iter()
+                .flat_map(|statement| statement.citations.iter()),
+        )
+        .map(|citation| citation.source)
         .collect();
 
     let person = &page.person;
@@ -638,6 +648,16 @@ pub fn person(library: &Library, id: Id) -> Result<Answer, ApiError> {
             format!("Also called: {}", aliases.join(", ")),
             String::new(),
         ]);
+    }
+    if !overview.is_empty() {
+        let statements: Vec<String> = overview
+            .iter()
+            .map(|statement| plain_markdown(&statement.text) + &cites(&statement.citations))
+            .collect();
+        lines.extend([statements.join(" "), String::new()]);
+        if let Some(since) = stale_since {
+            lines.extend([stale_overview(&day(since)), String::new()]);
+        }
     }
     lines.extend(["## Projects".to_string(), String::new()]);
     if page.projects.is_empty() {
@@ -668,6 +688,8 @@ pub fn person(library: &Library, id: Id) -> Result<Answer, ApiError> {
 
     let data = json!({
         "person": to_data(person)?,
+        "overview": to_data(&overview)?,
+        "overviewStaleSince": stale_since,
         "projects": to_data(&page.projects)?,
         "openActions": open
             .iter()

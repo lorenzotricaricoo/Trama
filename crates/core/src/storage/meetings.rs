@@ -89,7 +89,12 @@ impl Library {
             .ok_or_else(|| StorageError::not_found("meeting", id))
     }
 
-    /// Updates a meeting's status, and its duration when known.
+    /// Updates a meeting's status, and its duration when known. The error code is cleared,
+    /// except the mark of a recording cut short ([`meeting_error::RECORDING_INTERRUPTED`])
+    /// on a meeting that is not `failed`: it says that what was transcribed is what was
+    /// captured before the interruption (#380).
+    ///
+    /// [`meeting_error::RECORDING_INTERRUPTED`]: super::meeting_error::RECORDING_INTERRUPTED
     pub fn set_meeting_status(
         &mut self,
         id: Id,
@@ -100,9 +105,15 @@ impl Library {
         let tx = self.conn.savepoint()?;
         live_source(&tx, id, SourceKind::Meeting)?;
         tx.execute(
-            "UPDATE meeting SET status = ?2, duration_ms = COALESCE(?3, duration_ms), error_code = NULL
+            "UPDATE meeting SET status = ?2, duration_ms = COALESCE(?3, duration_ms),
+                 error_code = CASE WHEN ?2 <> 'failed' AND error_code = ?4 THEN error_code END
              WHERE source_id = ?1",
-            params![id.to_string(), status.as_str(), duration_ms],
+            params![
+                id.to_string(),
+                status.as_str(),
+                duration_ms,
+                super::meeting_error::RECORDING_INTERRUPTED
+            ],
         )?;
         touch_source(&tx, id, now)?;
         tx.commit()?;
@@ -123,6 +134,40 @@ impl Library {
         touch_source(&tx, id, now)?;
         tx.commit()?;
         self.meeting(id)
+    }
+
+    /// Queues the transcription of a recording cut short by a crash, as stopping it would
+    /// have (#380): the meeting, `failed` with [`meeting_error::RECORDING_INTERRUPTED`]
+    /// by the repairs on opening, becomes `processing`, keeps that code as the mark that
+    /// it was cut short, and takes `duration_ms` (what its audio holds) unless it has a
+    /// duration. One transaction. Any other meeting is refused.
+    ///
+    /// [`meeting_error::RECORDING_INTERRUPTED`]: super::meeting_error::RECORDING_INTERRUPTED
+    pub fn transcribe_interrupted_recording(
+        &mut self,
+        id: Id,
+        duration_ms: i64,
+    ) -> Result<super::Job> {
+        self.transaction(|library| {
+            let now = library.now();
+            live_source(&library.conn, id, SourceKind::Meeting)?;
+            let meeting = library.meeting(id)?;
+            if meeting.status != MeetingStatus::Failed
+                || meeting.error_code.as_deref()
+                    != Some(super::meeting_error::RECORDING_INTERRUPTED)
+            {
+                return Err(StorageError::Invalid(
+                    "only a recording cut short is transcribed this way",
+                ));
+            }
+            library.conn.execute(
+                "UPDATE meeting SET status = 'processing', duration_ms = COALESCE(duration_ms, ?2)
+                 WHERE source_id = ?1",
+                params![id.to_string(), duration_ms],
+            )?;
+            touch_source(&library.conn, id, now)?;
+            library.enqueue_job(super::JobKind::Transcribe, id)
+        })
     }
 
     /// Removes a meeting whose recording never started: still `recording`, with no tracks
@@ -222,7 +267,8 @@ impl Library {
     }
 
     /// Ends a meeting's transcription: stores it like [`Self::add_transcription`] and
-    /// marks the meeting `ready`, clearing its error code, in one transaction. A job
+    /// marks the meeting `ready`, clearing its error code (but the mark of a recording
+    /// cut short, as [`Self::set_meeting_status`] keeps it), in one transaction. A job
     /// that fails after this, or runs again, cannot leave a version without the status
     /// or store the same transcription twice.
     ///
@@ -239,8 +285,14 @@ impl Library {
         live_source(&tx, meeting_id, SourceKind::Meeting)?;
         let version = insert_transcription(&tx, meeting_id, engine, segments, now)?;
         tx.execute(
-            "UPDATE meeting SET status = ?2, error_code = NULL WHERE source_id = ?1",
-            params![meeting_id.to_string(), MeetingStatus::Ready.as_str()],
+            "UPDATE meeting SET status = ?2,
+                 error_code = CASE WHEN error_code = ?3 THEN error_code END
+             WHERE source_id = ?1",
+            params![
+                meeting_id.to_string(),
+                MeetingStatus::Ready.as_str(),
+                super::meeting_error::RECORDING_INTERRUPTED
+            ],
         )?;
         touch_source(&tx, meeting_id, now)?;
         let version = load_version(&tx, version)?;

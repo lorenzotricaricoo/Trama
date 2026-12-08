@@ -352,7 +352,7 @@ The recording side of a meeting source.
 | `duration_ms` | Length of the recording |
 | `audio_deleted_at` | When the audio was removed by the retention rule; empty while it exists |
 | `audio_on_hold` | Audio recorded before audio retention existed: the setting leaves it alone until the user confirms that it applies to it too ([trash and audio](#trash-and-audio)) |
-| `error_code` | Why the meeting failed, as a code the interface translates; for example `recording_interrupted` when the app stopped during a recording, or `model_missing` when it could not be transcribed ([transcription](transcription.md#the-background-job)) |
+| `error_code` | Why the meeting failed, as a code the interface translates; for example `recording_interrupted` when the app stopped during a recording, `recording_interrupted_no_audio` when it stopped before a second of audio was saved, or `model_missing` when it could not be transcribed ([transcription](transcription.md#the-background-job)). On a meeting `processing` or `ready` it can only be `recording_interrupted`: the recording was cut short and what it captured is transcribed (#380). Changing the status keeps that mark and clears any other code |
 
 ### Track
 
@@ -483,8 +483,7 @@ so they survive a restart, and run one at a time.
   ignored until it is queued again; progress is not sent once it is cancelled.
   A cancelled summary, running or queued, queues the curator's reading of the meeting,
   as a summary that failed for good does. A note whose reading was cancelled is not
-  picked by the idle-note sweep until it is edited again (its version stays open), as a
-  cancelled page write waits for a change.
+  picked by the idle-note sweep until it is edited again (its version stays open).
 - **Retrying** a failed or cancelled job queues it again with no attempts and clears
   its `error_code` and `error_detail`: a code left from before (waiting for a source in
   the trash, paused by the budget) would hide it or show it as paused. A job retried on
@@ -498,6 +497,29 @@ so they survive a restart, and run one at a time.
   them `failed` with `interrupted` if that was their last attempt), marks meetings
   that were recording as failed with `recording_interrupted`, and marks the
   [curations](#curation) still `running` as `failed`: they wrote nothing.
+- **A recording cut short** (#380) is picked up right after, before the runner starts
+  (`capture::pick_up_interrupted_recordings`, called by the shell): the headers of its
+  tracks are repaired from the length of the files, since they count only up to the
+  recorder's last checkpoint. When its registered tracks hold at least a second of audio
+  (the longest one), the meeting becomes `processing` with that duration and its
+  transcription is queued in the same transaction, as a stop would; it keeps
+  `recording_interrupted` as the mark that it was cut short, through the transcription,
+  and its page says so. With no track or less than a second it stays `failed`, with
+  `recording_interrupted_no_audio`. A meeting whose audio cannot be repaired or read
+  stays as the opening left it, and the page offers to transcribe it again.
+- **An outcome that cannot be stored** (the database busy, the disk briefly unavailable)
+  is tried again three times over about three seconds, with the library unlocked
+  meanwhile (#380). Each write changes only a job still `running`, so a cancel made
+  meanwhile stays. If it still fails, the job stays `running` and the next start puts it
+  back in the queue, as after a crash: its work may then be done again.
+- **Failures after a restart** (#380): the interface reads, with the queued and running
+  jobs, the failures still worth trying again: for each kind and target the latest job
+  when it `failed` (no later job of that kind on that target, done or not), failed in the
+  last seven days, on no source in the trash, the 20 newest. So a page and the top bar's
+  pill say why and offer *Try again* as before the restart. The source's read model
+  (`SourceKnowledge`) also carries `curatorErrorCode` (the code of the curator's last
+  job, when its reading failed) and `summaryErrorCode` (the code of the latest summary
+  job, when it failed); codes only, never a model's text.
 - Jobs on a source in the trash wait until it is restored, and are removed with it.
 - Progress (for example "transcribing 62%") is not stored: the core sends it to the
   interface as an event, together with every state change.
@@ -1033,7 +1055,8 @@ than they can serve:
 Reading or keeping a reply that fails is logged, without the reply, and the request is
 simply asked: it never stops a run. Deleting them is part of the step that deletes them,
 so a failed delete fails that step: a run that ends done is rolled back (and retried, as
-any storage error while applying), a job failed for good stays `running` until the
+any storage error while applying), a job failed for good stays `running` (once the runner's few tries to store
+it are over, see [Job](#job)) until the
 library is next opened, and the repairs on opening fail with the open, as any of their
 writes would. The weekly cleanup on opening only logs a failure.
 
@@ -1269,7 +1292,18 @@ gets none) and marks it stale. With a model chosen for `page_writing`, it also q
 but never further than fifteen minutes after the page went stale: a burst of curations
 writes the page once. Without a model nothing is queued and nothing fails; the pages
 stay stale, and choosing a model queues them. A write that failed or was cancelled is not
-tried again on its own: the page waits until a change touches it again.
+tried again later, by the runner's sweep (at start and every 15 minutes), a few times
+(#380): one hour after its last failed or cancelled write, then two, then four. After the
+fourth failure since the page went stale it waits until a change touches it again, which
+marks it stale anew and starts the count over; the user can also try it again from the
+list of failures. The count is the page's `write_page` jobs `failed` or `cancelled` since
+`stale_since`, so nothing else is stored. No page is tried again without a model for
+`page_writing`, or while the monthly budget refuses calls.
+
+The project brief and the local API's `person` say when the overview is stale: the
+field `overviewStaleSince` (the page's `stale_since`, absent when the overview is up to
+date or is the project's description) and one sentence after the overview, "The overview
+was written before the latest changes (since <date>); the lists below are current."
 
 **Page version**: `id`, `page_id`, `number`, `body` (Markdown, one section per heading),
 `language` (the app's language when it was written), `model`, `prompt_version`

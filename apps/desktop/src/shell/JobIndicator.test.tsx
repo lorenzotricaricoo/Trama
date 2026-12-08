@@ -208,7 +208,7 @@ describe('JobIndicator', () => {
 
     const pill = () => within(screen.getByRole('status')).getByRole('button');
 
-    it('stays, with a warning, while something failed in this session', () => {
+    it('stays, with a warning, while something failed, also before a restart (#380)', () => {
       renderPill([job('a', { state: 'failed', errorCode: 'auth_failed' })]);
       expect(pill()).toHaveTextContent('One task failed');
       expect(pill()).toHaveAttribute('data-failed');

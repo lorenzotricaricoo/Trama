@@ -207,8 +207,9 @@ export function ActivityList({
 }
 
 /**
- * What failed in the background in this session (#353), under the activity list of the
- * top bar's pill: the task and what it works on, which opens it, and *Try again*. A row
+ * What failed in the background (#353), in this session or before a restart (#380),
+ * under the activity list of the top bar's pill: the task and what it works on, which
+ * opens it, and *Try again*. A row
  * tried again leaves the list once its job is queued; the focus goes to the row that takes
  * its place, else the one above, else the list's heading.
  */
