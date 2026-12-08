@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { dateFormats } from '../i18n/dates';
-import type { Backup } from './api';
+import type { RestoredPayload } from '../bindings';
+import type { Backup, StartedOver } from './api';
 import { BackupsGroup } from './BackupsGroup';
+import { StartedOverContext } from './useStartedOver';
 
 const DAILY: Backup = {
   fileName: 'trama-backup-20261207T153012.345Z-schema13-daily.db',
@@ -33,30 +35,46 @@ const MANUAL: Backup = {
   reason: 'manual',
 };
 
-/** The shell, with the copies in `backups` and `backup_now` answered by `backUp`. */
-function mockShell(backups: Backup[], backUp: () => Promise<Backup> | Backup) {
+/**
+ * The shell, with the copies in `backups`, `backup_now` answered by `backUp` and
+ * `restore_backup` by `restore`. Each restore asked is in `restored`.
+ */
+function mockShell(
+  backups: Backup[],
+  backUp: () => Promise<Backup> | Backup,
+  restore: () => Promise<RestoredPayload> | RestoredPayload = () => ({
+    takenAt: DAILY.takenAt,
+    setAside: null,
+  }),
+) {
   const calls: string[] = [];
-  mockIPC((cmd) => {
+  const restored: unknown[] = [];
+  mockIPC((cmd, args) => {
     calls.push(cmd);
     switch (cmd) {
       case 'list_backups':
         return [...backups];
       case 'backup_now':
         return backUp();
+      case 'restore_backup':
+        restored.push(args);
+        return restore();
       case 'plugin:event|listen':
         return 1;
       default:
         return null;
     }
   });
-  return calls;
+  return Object.assign(calls, { restored });
 }
 
-function renderGroup() {
+function renderGroup(onStartedOver: (done: StartedOver) => void = () => {}) {
   const user = userEvent.setup();
   render(
     <I18nProvider locale="en">
-      <BackupsGroup />
+      <StartedOverContext.Provider value={onStartedOver}>
+        <BackupsGroup />
+      </StartedOverContext.Provider>
     </I18nProvider>,
   );
   return user;
@@ -81,7 +99,9 @@ describe('Backups, in Settings', () => {
     const rows = within(list).getAllByRole('definition');
     expect(rows.map((row) => row.textContent)).toEqual([
       'Daily · 4.2 MB',
+      'Restore…',
       'Before an update · 3.9 MB',
+      'Restore…',
     ]);
     expect(within(list).getByText(at(BEFORE_UPDATE.takenAt))).toBeInTheDocument();
     // Where they are, and what they hold.
@@ -155,6 +175,94 @@ describe('Backups, in Settings', () => {
     expect(await within(group()).findByRole('alert')).toHaveTextContent(message);
     expect(button).toBeEnabled();
     // The earlier copies are still listed.
+    expect(within(group()).getByText('1 copy kept')).toBeInTheDocument();
+  });
+
+  it('restores a copy once confirmed, saying what goes and that the library is kept', async () => {
+    const calls = mockShell(
+      [DAILY, BEFORE_UPDATE],
+      () => DAILY,
+      () => ({
+        takenAt: BEFORE_UPDATE.takenAt,
+        setAside: null,
+      }),
+    );
+    const done: StartedOver[] = [];
+    const user = renderGroup((value) => done.push(value));
+    await screen.findByText('2 copies kept');
+    const date = at(BEFORE_UPDATE.takenAt);
+    const restore = within(group()).getByRole('button', {
+      name: `Restore the copy of ${date}…`,
+    });
+
+    // Asked first; cancelling restores nothing.
+    await user.click(restore);
+    let dialog = await screen.findByRole('alertdialog', {
+      name: `Restore the copy of ${date}?`,
+    });
+    expect(dialog).toHaveTextContent(`The library goes back to how it was on ${date}.`);
+    expect(dialog).toHaveTextContent("won't be in it any more");
+    expect(dialog).toHaveTextContent(
+      'Trama keeps the library as it is now as a backup, so you can go back to it.',
+    );
+    expect(dialog).toHaveTextContent('The audio files are not touched.');
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(calls.restored).toEqual([]);
+
+    await user.click(restore);
+    dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Restore' }));
+    await waitFor(() =>
+      expect(done).toEqual([{ kind: 'restored', takenAt: BEFORE_UPDATE.takenAt, setAside: null }]),
+    );
+    expect(calls.restored).toEqual([{ fileName: BEFORE_UPDATE.fileName }]);
+  });
+
+  it('lists a copy made before a restore with its reason', async () => {
+    mockShell([{ ...MANUAL, reason: 'before_restore' }], () => DAILY);
+    renderGroup();
+    expect(await within(group()).findByText('Before a restore · 4.2 MB')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['library_recording', 'A meeting is being recorded: stop the recording, then try again.'],
+    [
+      'restore_job_running',
+      'Trama is working on the library: a transcription, a summary or the curator. Wait for it to finish, then try again.',
+    ],
+    [
+      'restore_damaged',
+      "That copy didn't pass its check, so it wasn't restored. Nothing changed. Try an earlier copy.",
+    ],
+    [
+      'restore_other_library',
+      "That copy is of another library, so it wasn't restored. Nothing changed.",
+    ],
+    [
+      'restore_newer',
+      'That copy was made by a newer version of Trama. Update Trama to restore it. Nothing changed.',
+    ],
+    ['restore_failed', "Trama couldn't restore the copy. The library is as it was."],
+  ])('says why a copy could not be restored: %s', async (code, message) => {
+    mockShell(
+      [DAILY],
+      () => DAILY,
+      () => Promise.reject(code),
+    );
+    const done: StartedOver[] = [];
+    const user = renderGroup((value) => done.push(value));
+    await screen.findByText('1 copy kept');
+
+    await user.click(
+      within(group()).getByRole('button', { name: `Restore the copy of ${at(DAILY.takenAt)}…` }),
+    );
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restore' }),
+    );
+    expect(await within(group()).findByRole('alert')).toHaveTextContent(message);
+    expect(done).toEqual([]);
     expect(within(group()).getByText('1 copy kept')).toBeInTheDocument();
   });
 

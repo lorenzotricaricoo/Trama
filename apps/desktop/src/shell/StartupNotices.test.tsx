@@ -1,9 +1,10 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
-import type { StartupNotice } from '../settings/api';
+import type { StartedOver, StartupNotice } from '../settings/api';
+import { StartedOverContext } from '../settings/useStartedOver';
 import { useStartupNotices } from '../settings/useStartupNotices';
 import { StartupNotices } from './StartupNotices';
 
@@ -79,7 +80,7 @@ describe('StartupNotices', () => {
     {
       name: 'a damaged library: the newest backup and where it is',
       notice: notice('library_damaged', { backup: NEWEST, backupsDir: BACKUPS }),
-      says: ['damaged', 'changed nothing in it'],
+      says: ['damaged', 'changed nothing in it', 'keeps the damaged files, as they are'],
       action: new RegExp(`Restore the newest backup, ${NEWEST}, from ${BACKUPS}`),
     },
     {
@@ -106,6 +107,74 @@ describe('StartupNotices', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       `Ripristina il backup più recente, ${NEWEST}, che trovi in ${BACKUPS}`,
     );
+  });
+
+  it('restores the newest backup of a damaged library once confirmed', async () => {
+    const restored: unknown[] = [];
+    mockIPC((cmd, args) => {
+      if (cmd === 'startup_notices') {
+        return [notice('library_damaged', { backup: NEWEST, backupsDir: BACKUPS })];
+      }
+      if (cmd === 'restore_damaged_library') {
+        restored.push(args);
+        return { takenAt: 1_796_657_412_345, setAside: `${BACKUPS}/library-before-restore-x` };
+      }
+      return null;
+    });
+    const done: StartedOver[] = [];
+    const user = userEvent.setup();
+    render(
+      <I18nProvider locale="en">
+        <StartedOverContext.Provider value={(value) => done.push(value)}>
+          <Harness />
+        </StartedOverContext.Provider>
+      </I18nProvider>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Restore the newest backup…' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Restore the newest backup?',
+    });
+    expect(dialog).toHaveTextContent(`The library goes back to how it was in ${NEWEST}.`);
+    expect(dialog).toHaveTextContent('The damaged files are kept as they are');
+    await user.click(within(dialog).getByRole('button', { name: 'Restore' }));
+    await waitFor(() =>
+      expect(done).toEqual([
+        {
+          kind: 'restored',
+          takenAt: 1_796_657_412_345,
+          setAside: `${BACKUPS}/library-before-restore-x`,
+        },
+      ]),
+    );
+    expect(restored).toEqual([{ fileName: NEWEST }]);
+  });
+
+  it('says why the damaged library was not restored', async () => {
+    mockIPC((cmd) => {
+      if (cmd === 'startup_notices') {
+        return [notice('library_damaged', { backup: NEWEST, backupsDir: BACKUPS })];
+      }
+      if (cmd === 'restore_damaged_library') return Promise.reject('restore_other_library');
+      return null;
+    });
+    const user = userEvent.setup();
+    render(
+      <I18nProvider locale="en">
+        <Harness />
+      </I18nProvider>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Restore the newest backup…' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restore' }),
+    );
+    expect(await screen.findByText(/That copy is of another library/)).toBeInTheDocument();
+  });
+
+  it('offers no restore without a backup, nor for another problem', async () => {
+    renderNotices([notice('library_damaged', { backupsDir: BACKUPS }), notice('library_locked')]);
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button', { name: /Restore/ })).not.toBeInTheDocument();
   });
 
   it('stays until the user closes it', async () => {

@@ -81,10 +81,22 @@ export const START_OVER_BUSY = allValues<StartOverBusy>()([
 ]);
 
 /** Why a copy of the library was taken (`settings-backups-reason-<reason>`). */
-export const BACKUP_REASONS = allValues<BackupReason>()(['daily', 'before_migration', 'manual']);
+export const BACKUP_REASONS = allValues<BackupReason>()([
+  'daily',
+  'before_migration',
+  'manual',
+  'before_restore',
+]);
 
-/** What starting over did, for the shell to say once it is back. */
-export type StartedOver = { kind: 'cleared'; sources: number } | { kind: 'deleted' };
+/**
+ * What starting over, or restoring a backup (#404), did, for the shell to say once it is
+ * back: `takenAt` is when the copy restored was made, `setAside` where the files of a
+ * damaged library went.
+ */
+export type StartedOver =
+  | { kind: 'cleared'; sources: number }
+  | { kind: 'deleted' }
+  | { kind: 'restored'; takenAt: number; setAside: string | null };
 
 export const MODEL_STATES = allValues<ModelState>()([
   'missing',
@@ -146,6 +158,15 @@ export const api = {
    * `backup_damaged` (the copy failed its check and was deleted) or `backup_failed`.
    */
   backupNow: () => commands.backupNow(),
+  /**
+   * Puts the copy `fileName` in place of the open library; the library as it is now is
+   * kept as a backup first. Rejects with `library_recording`, `restore_job_running`,
+   * `backup_running` or a `restore_…` code: nothing changed, except after
+   * `restore_failed_closed` (restart Trama).
+   */
+  restoreBackup: (fileName: string) => commands.restoreBackup(fileName),
+  /** The same, over the damaged library Trama did not open at start; its files are kept. */
+  restoreDamagedLibrary: (fileName: string) => commands.restoreDamagedLibrary(fileName),
   startupNotices: () => commands.startupNotices(),
   librarySettings: () => commands.librarySettings(),
   /** `confirmAudioDeletion`: the user confirmed that existing audio may be deleted. */

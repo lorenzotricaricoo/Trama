@@ -281,6 +281,12 @@
   color: var(--mute);
 }
 
+/* A row that ends with an action: Restore… on a backup. */
+.set-table-row[data-action] {
+  grid-template-columns: 170px minmax(0, 1fr) auto;
+  align-items: center;
+}
+
 /* Where the data is */
 
 .set-pathbox {

@@ -30,6 +30,18 @@ fn settings(dir: &Path) -> Settings {
     }
 }
 
+/// A damaged library restored from a backup (#404) is open: it is no longer said to be
+/// damaged, and the other notices stay.
+#[test]
+fn a_damaged_library_restored_is_no_longer_said_to_be_damaged() {
+    let notices = [
+        StartupNotice::new(config_notice::SETTINGS_RESET, None),
+        StartupNotice::new(config_notice::LIBRARY_DAMAGED, Some(Path::new("Library"))),
+    ];
+    assert_eq!(current_notices(&notices, false), notices);
+    assert_eq!(current_notices(&notices, true), notices[..1]);
+}
+
 #[test]
 fn a_refused_change_saves_nothing() {
     let dir = tempfile::tempdir().unwrap();

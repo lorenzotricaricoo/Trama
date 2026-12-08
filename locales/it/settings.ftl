@@ -420,7 +420,23 @@ settings-backups-item = { $reason } · { $size }
 settings-backups-reason-daily = Giornaliera
 settings-backups-reason-before-migration = Prima di un aggiornamento
 settings-backups-reason-manual = Fatta da te
-settings-backups-rule = Trama fa una copia ogni giorno mentre è aperta, mai durante una registrazione, e una prima che un aggiornamento cambi la libreria. Tiene le ultime 7 copie giornaliere e le ultime 3 fatte prima di un aggiornamento.
+settings-backups-reason-before-restore = Prima di un ripristino
+settings-backups-rule = Trama fa una copia ogni giorno mentre è aperta, mai durante una registrazione, una prima che un aggiornamento cambi la libreria e una prima di ripristinare una copia. Tiene le ultime 7 copie giornaliere, le ultime 3 fatte prima di un aggiornamento e le ultime 3 fatte prima di un ripristino.
+# $date: quando è stata fatta la copia.
+settings-backups-restore = Ripristina…
+settings-backups-restore-label = Ripristina la copia del { $date }…
+settings-restore-confirm-title = Ripristinare la copia del { $date }?
+settings-restore-confirm-body = La libreria torna com'era il { $date }. Le riunioni, le note e le modifiche fatte da allora non ci saranno più.
+settings-restore-confirm-kept = Prima di ripristinare, Trama tiene la libreria com'è ora come copia di sicurezza, così puoi tornarci. I file audio non vengono toccati.
+settings-restore-confirm = Ripristina
+# Una libreria danneggiata, nell'avviso all'avvio ($backup: il nome del backup più recente).
+settings-restore-damaged = Ripristina il backup più recente…
+settings-restore-damaged-title = Ripristinare il backup più recente?
+settings-restore-damaged-body = La libreria torna com'era in { $backup }. Ciò che è stato aggiunto o modificato dopo quella copia non ci sarà.
+settings-restore-damaged-kept = I file danneggiati sono conservati così come sono, in una cartella accanto ai backup. I file audio non vengono toccati.
+# Mostrato quando la finestra torna sulla Home ($folder: dove sono andati i file danneggiati).
+settings-restored-notice = La libreria è tornata com'era il { $date }. La libreria com'era prima è conservata tra le copie di sicurezza.
+settings-restored-damaged-notice = La libreria è tornata com'era il { $date }. I file danneggiati sono conservati in { $folder }.
 settings-backups-failed = Non riesco a leggere le copie di sicurezza.
 
 ## Esportare la libreria (Impostazioni › Dati e privacy › Esportazione, #388)
@@ -594,6 +610,14 @@ settings-error-export-running = Trama sta già esportando la libreria. Aspetta c
 settings-error-export-failed = Trama non è riuscita a scrivere l'esportazione e non ha lasciato niente a metà. Controlla che sul disco ci sia spazio libero e che tu possa scrivere in quella cartella, poi riprova.
 settings-error-export-inside-library = Scegli una cartella fuori dalla libreria: un'esportazione non può stare al suo interno.
 settings-error-export-destination = Trama non può scrivere in quella cartella. Scegline un'altra.
+settings-error-restore-not-found = Quella copia non è più nella cartella dei backup. Non è cambiato niente.
+settings-error-restore-damaged = Quella copia non ha superato il controllo, quindi non è stata ripristinata. Non è cambiato niente. Prova una copia precedente.
+settings-error-restore-other-library = Quella copia è di un'altra libreria, quindi non è stata ripristinata. Non è cambiato niente.
+settings-error-restore-newer = Quella copia è stata fatta da una versione più recente di Trama. Aggiorna Trama per ripristinarla. Non è cambiato niente.
+settings-error-restore-job-running = Trama sta lavorando sulla libreria: una trascrizione, un riassunto o il curatore. Aspetta che finisca, poi riprova.
+settings-error-restore-unknown-library = Trama non riesce a capire di quale libreria sia il file danneggiato, quindi non può sapere quali copie sono sue. Non è cambiato niente.
+settings-error-restore-failed = Trama non è riuscita a ripristinare la copia. La libreria è com'era.
+settings-error-restore-failed-closed = Trama non è riuscita a riaprire la libreria. Esci da Trama e riaprilo: non si è perso niente, e la libreria com'era è conservata accanto ai backup.
 settings-error-model-not-enough-space = Non c'è abbastanza spazio libero sul disco per il modello.
 settings-error-model-network = Il download si è interrotto. Controlla la connessione e riprendilo.
 settings-error-model-http-status = Il server del download ha rifiutato la richiesta. Riprova più tardi.
@@ -618,5 +642,5 @@ settings-notice-library-locked = La libreria in { $path } è aperta in un’altr
 settings-notice-library-backup-failed = La libreria in { $path } va aggiornata, e prima Trama ne fa una copia in { $backupsDir }. La copia non è stata scritta, quindi la libreria è rimasta com’era e non è aperta. Libera spazio sul disco o controlla di poter scrivere in quella cartella, poi riavvia Trama.
 settings-notice-library-damaged = { $backup ->
     [none] La libreria in { $path } è danneggiata: Trama non l’ha aperta e non vi ha cambiato nulla. In { $backupsDir } non c’è nessun backup da ripristinare. Non eliminare la cartella: fanne una copia prima di provare qualsiasi altra cosa.
-   *[other] La libreria in { $path } è danneggiata: Trama non l’ha aperta e non vi ha cambiato nulla. Ripristina il backup più recente, { $backup }, che trovi in { $backupsDir }: chiudi Trama, sposta trama.db, trama.db-wal e trama.db-shm fuori dalla cartella della libreria, copiaci il backup e rinominalo trama.db, poi apri Trama.
+   *[other] La libreria in { $path } è danneggiata: Trama non l’ha aperta e non vi ha cambiato nulla. Ripristina il backup più recente, { $backup }, che trovi in { $backupsDir }: Trama conserva i file danneggiati, così come sono, accanto ai backup.
 }

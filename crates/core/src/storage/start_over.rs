@@ -276,6 +276,11 @@ fn is_trama_file(name: &str) -> bool {
         || name
             .strip_prefix(DATABASE_FILE)
             .is_some_and(|rest| matches!(rest, "-wal" | "-shm" | "-journal"))
+        // The backup being restored over the database, left by a restore cut short
+        // (`super::restore`), with what SQLite writes beside it.
+        || name.strip_prefix(super::restore::RESTORING_FILE).is_some_and(|rest| {
+            matches!(rest, "" | "-wal" | "-shm" | "-journal")
+        })
 }
 
 /// Refuses a folder that holds anything besides a library: moving it to the Trash would
@@ -598,7 +603,7 @@ impl Library {
     /// Closes the database, leaving an empty in-memory one in its place until
     /// [`Library::reopen`] or [`Library::create_in_place`]. The lock stays held (but see
     /// [`LOCK_HELD_THROUGH_MOVE`]).
-    fn close_database(&mut self) -> Result<()> {
+    pub(super) fn close_database(&mut self) -> Result<()> {
         // A backup may be reading the database through a connection of its own. Closed
         // after the folder moved, that connection would delete the write-ahead log of the
         // new library at the same path; so it is waited for. None starts meanwhile: it

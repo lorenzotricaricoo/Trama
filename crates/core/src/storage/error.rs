@@ -84,6 +84,17 @@ pub enum StorageError {
     )]
     MigrationBackupFailed(#[source] Box<StorageError>),
 
+    /// A backup was not restored (#404), and nothing changed: the library is as it was.
+    #[error("the backup was not restored: {0}")]
+    RestoreRefused(RestoreRefusal),
+
+    /// Restoring a backup failed once the database was closed. Nothing of the user's was
+    /// lost: the library as it was is in place, or in the copy taken before the restore.
+    /// `reopened` says whether the library is open again; if not, every later call fails
+    /// until the app opens a library again.
+    #[error("the backup could not be restored ({reason}); {}", if *.reopened { "the library is open again" } else { "the library could not be opened again" })]
+    RestoreFailed { reason: String, reopened: bool },
+
     /// The database failed the quick check run when the library is opened (`problem` is
     /// the first thing SQLite found), so nothing was migrated nor written. `newest_backup`
     /// is the newest backup in the backups folder given to [`crate::storage::OpenOptions`],
@@ -117,6 +128,45 @@ pub enum SourceBusy {
     Transcribing,
 }
 
+/// Why a backup was not restored ([`StorageError::RestoreRefused`]): each is checked
+/// before anything is touched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum RestoreRefusal {
+    /// No backup of that name in the library's folder of backups.
+    #[error("there is no such backup")]
+    NotFound,
+    /// The backup fails `integrity_check` or its foreign keys, or is not a library at all.
+    #[error("the backup did not pass its check")]
+    Damaged,
+    /// The backup holds another library's identifier.
+    #[error("the backup is of another library")]
+    OtherLibrary,
+    /// The backup was written by a newer Trama, which this one can't read.
+    #[error("the backup has schema version {found}, newer than the supported {supported}")]
+    NewerSchema { found: u32, supported: u32 },
+    /// A job (a transcription, a summary, the curator, …) is running: it would write its
+    /// result into the library it started on.
+    #[error("a job is running")]
+    JobRunning,
+    /// The damaged library's identifier can't be read, so no backup is known to be its.
+    #[error("the library's identifier can't be read")]
+    UnknownLibrary,
+}
+
+impl RestoreRefusal {
+    /// The refusal as a code, for the diagnostic log and the app.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NotFound => "not_found",
+            Self::Damaged => "damaged",
+            Self::OtherLibrary => "other_library",
+            Self::NewerSchema { .. } => "newer_schema",
+            Self::JobRunning => "job_running",
+            Self::UnknownLibrary => "unknown_library",
+        }
+    }
+}
+
 impl StorageError {
     /// What went wrong, for the diagnostic log ([`crate::diagnostics`]): the kind of
     /// error, with SQLite's result code or the I/O error kind. Never a path, a file name,
@@ -138,6 +188,8 @@ impl StorageError {
             Self::BackupRunning => "backup_running".into(),
             Self::BackupDamaged(_) => "backup_damaged".into(),
             Self::MigrationBackupFailed(err) => format!("migration_backup_failed:{}", err.code()),
+            Self::RestoreRefused(refusal) => format!("restore_refused:{}", refusal.code()),
+            Self::RestoreFailed { .. } => "restore_failed".into(),
             Self::Damaged { .. } => "damaged".into(),
             Self::Corrupt(_) => "corrupt".into(),
             Self::Sqlite(rusqlite::Error::QueryReturnedNoRows) => "sqlite:no_rows".into(),
