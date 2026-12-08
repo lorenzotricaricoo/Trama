@@ -96,3 +96,5 @@ export { BrainIcon } from '@phosphor-icons/react/dist/csr/Brain';
 export { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 // Correcting an item (#386)
 export { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+// The panel of the notification-area icon on Windows (#416)
+export { PowerIcon } from '@phosphor-icons/react/dist/csr/Power';

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray",
+  "description": "Permissions of the panel that the notification-area icon opens on Windows; it gives its window its title in the interface language",
+  "windows": ["tray"],
+  "platforms": ["windows"],
+  "permissions": ["core:default", "core:window:allow-set-title"]
+}

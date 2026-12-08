@@ -22,7 +22,7 @@ use crate::{
     agent_server, app_locale, background, backlog, backup, command::CommandError, doubts, export,
     history, home, jobs, knowledge, meetings, menu, model_check, models, notes, onboarding, pages,
     profile, providers, quit, recording, search, settings, source_knowledge, start_over, summary,
-    trash,
+    trash, tray,
 };
 
 /// The values of the shell's text fields, as unions for the bindings (the core's are in
@@ -156,6 +156,16 @@ pub(crate) mod unions {
     ts_union! {
         /// A warning or a device change during a recording.
         pub NoticeKind { Started = "started", DeviceChanged = "device_changed", Interrupted = "interrupted", Problem = "problem" }
+    }
+    ts_union! {
+        /// What a meeting being processed is doing, in the panel of the notification-area
+        /// icon (`tray::panel::job_state`).
+        pub TrayJobState {
+            Transcribing = "transcribing",
+            Summarizing = "summarizing",
+            Waiting = "waiting",
+            Retrying = "retrying",
+        }
     }
     ts_union! {
         /// Why a file was not imported (`trama_core::import::SkipReason`).

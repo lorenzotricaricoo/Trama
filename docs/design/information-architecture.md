@@ -65,12 +65,18 @@ Always available:
 - Closing the window keeps Trama in the **menu bar**, out of the Dock, with recording
   and processing going on, until the user quits. Trama can open at login straight into
   the menu bar (Settings › General).
-- **On Windows** the menu bar is the icon in the notification area, and its menu has Quit
-  (there is no ⌘Q; Alt+F4 closes the window to the notification area). The window has no
-  menu bar of its own: every shortcut is handled by the page, so none is lost. It has no
-  title bar of the system either: Minimize, Maximize and Close end the top bar of the
-  sheet, which moves the window, as the traffic lights sit over the sidebar on macOS. The
-  messages that name the Mac say what Windows has instead
+- **On Windows** the menu bar is the icon in the notification area. A click on it opens a
+  panel drawn by Trama above the icon, with the look of the app: the record button (Stop
+  with the running time while recording), new note, what is being processed with its
+  progress, the latest meetings, then Open Trama, Settings and Quit. The panel follows what
+  happens while it is open; it closes with a click outside it, Esc, a second click on the
+  icon, or after an entry that opens something, and Tab and the arrow keys move through
+  it. A right click on the icon opens the same entries as a menu of the system, so Quit is
+  always within reach (there is no ⌘Q; Alt+F4 closes the window to the notification area).
+  The window has no menu bar of its own: every shortcut is handled by the page, so none is
+  lost. It has no title bar of the system either: Minimize, Maximize and Close end the top
+  bar of the sheet, which moves the window, as the traffic lights sit over the sidebar on
+  macOS. The messages that name the Mac say what Windows has instead
   ([wording](../development/wording.md)); system audio needs no permission there.
 - **History** on every project and person page: every change, by the curator with its
   source or "by you", with *Undo*.

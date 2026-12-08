@@ -550,6 +550,10 @@ macro_rules! commands {
             recording::undo_delete_recording_note<Wry>,
             recording::recording_notes,
             menu::set_menu_state<Wry>,
+            tray::tray_panel_state,
+            tray::fit_tray_panel<Wry>,
+            tray::close_tray_panel<Wry>,
+            tray::run_tray_panel_entry<Wry>,
             background::open_at_login<Wry>,
             background::set_open_at_login<Wry>,
             onboarding::onboarding_state,
@@ -617,6 +621,7 @@ pub fn run() {
         .manage(shortcut::GlobalShortcut::default())
         .manage(recording::Recorder::default())
         .manage(menu::ShellMenu::<tauri::Wry>::default())
+        .manage(tray::Panel::default())
         .manage(export::Exporting::default())
         .invoke_handler(commands!(generate_handler))
         .on_menu_event(|app, event| {
@@ -633,6 +638,12 @@ pub fn run() {
             if matches!(event, WindowEvent::ThemeChanged(_)) {
                 tray::refresh(window.app_handle());
             }
+            // The panel of the notification-area icon closes when it loses the focus, as
+            // a menu does (see `tray::panel`).
+            if window.label() == tray::PANEL_WINDOW && matches!(event, WindowEvent::Focused(false))
+            {
+                tray::panel_lost_focus(window.app_handle());
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.state::<quit::Quit>().may_close() {
                     return;
@@ -644,6 +655,10 @@ pub fn run() {
                     if window.hide().is_err() {
                         trama_core::diagnostic!("WARN", "cannot hide the recording panel");
                     }
+                } else if window.label() == tray::PANEL_WINDOW {
+                    // Alt+F4 on the panel of the notification-area icon closes the panel,
+                    // not the main window.
+                    tray::hide_panel(window.app_handle());
                 } else {
                     // Closing the main window keeps Trama in the menu bar, with recording
                     // and processing going on, until the user quits.

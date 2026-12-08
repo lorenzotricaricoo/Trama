@@ -495,6 +495,23 @@ export const commands = {
 	 *  the state (Record Meeting or Stop Recording, Show or Hide Sidebar).
 	 */
 	setMenuState: (state: MenuState, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_menu_state", { state }, options),
+	/**  What the panel shows now: for the page when it loads, before the first change. */
+	trayPanelState: (options?: InvokeOptions) => __TAURI_INVOKE<TrayPanelState>("tray_panel_state", undefined, options),
+	/**
+	 *  The page says how tall its content is, in CSS pixels: the window takes that height,
+	 *  in place if it is open. The first time is also the sign that the page has drawn: from
+	 *  then on a left click on the icon opens the panel, not the system's menu.
+	 */
+	fitTrayPanel: (height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("fit_tray_panel", { height }, options),
+	/**  Closes the panel: Esc. */
+	closeTrayPanel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("close_tray_panel", undefined, options),
+	/**
+	 *  Runs an entry of the panel, as its entry of the menu does, and closes the panel.
+	 * 
+	 *  Recording keeps it: a start brings the recording window in front, which closes the
+	 *  panel by taking the focus, and after a stop it shows the meeting being processed.
+	 */
+	runTrayPanelEntry: (entry: TrayPanelEntry, options?: InvokeOptions) => __TAURI_INVOKE<null>("run_tray_panel_entry", { entry }, options),
 	/**  Whether Trama opens at login. */
 	openAtLogin: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("open_at_login", undefined, options),
 	/**  Makes Trama open at login, in the menu bar, or stops it. */
@@ -2102,3 +2119,59 @@ export type TrashedSource = {
 	/**  When it goes for good, unless restored first. */
 	expiresAt: number,
 } & SourceRow;
+
+/**
+ *  What a meeting being processed is doing, in the panel of the notification-area
+ *  icon (`tray::panel::job_state`).
+ */
+export type TrayJobState = "transcribing" | "summarizing" | "waiting" | "retrying";
+
+/**  An entry of the panel that runs something. */
+export type TrayPanelEntry = 
+/**  Starts a recording, or stops the one running. */
+{ kind: "record" } | { kind: "newNote" } | 
+/**  Shows the main window. */
+{ kind: "open" } | { kind: "settings" } | { kind: "quit" } | 
+/**  Opens a meeting in the main window. */
+{ kind: "meeting"; id: string };
+
+/**  A meeting being processed, as the panel shows it. */
+export type TrayPanelJob = {
+	meetingId: string,
+	/**  Empty while the meeting has no title yet. */
+	title: string,
+	/**
+	 *  When the meeting was recorded, to name it while it has no title; `null` when it
+	 *  could not be read.
+	 */
+	occurredAt: number | null,
+	state: TrayJobState,
+	/**  How far a transcription got, in whole percent, once known. */
+	percent: number | null,
+};
+
+/**  One of the latest meetings, as the panel lists it. */
+export type TrayPanelMeeting = {
+	id: string,
+	/**  Empty while the meeting has no title yet. */
+	title: string,
+	occurredAt: number,
+};
+
+/**
+ *  What the panel of the notification-area icon shows: what the menu shows. The recording
+ *  and its clock come from the recording's own events, as in the other windows.
+ */
+export type TrayPanelState = {
+	/**  The interface language: it can change while the panel stays loaded. */
+	locale: string,
+	/**
+	 *  The global shortcut that records, as stored (`Alt+Super+KeyR`), when the system
+	 *  let Trama have it.
+	 */
+	shortcut: string | null,
+	/**  The meetings being processed, oldest first. */
+	processing: TrayPanelJob[],
+	/**  The latest meetings, newest first. */
+	meetings: TrayPanelMeeting[],
+};
