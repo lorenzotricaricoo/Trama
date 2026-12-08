@@ -508,7 +508,7 @@ impl Library {
              WHERE i.removed_at IS NULL AND i.merged_into_id IS NULL
                AND {}
              ORDER BY i.created_at, i.id",
-            source_changes::opened_in_source()
+            source_changes::opened_in_source_ids()
         ))?;
         let rows = stmt.query_map([source_id.to_string()], item_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
