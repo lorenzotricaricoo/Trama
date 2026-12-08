@@ -3,7 +3,8 @@
 //!
 //! The icon is a template image (macOS tints it for the menu bar); it turns into the red
 //! record dot only while recording, since red is reserved for recording. While a meeting
-//! is transcribed its progress shows next to the icon.
+//! is transcribed its progress shows next to the icon. Windows has no template images: there
+//! the icon is drawn white on a dark taskbar and black on a light one (#413).
 //!
 //! Updates go through one worker thread: job events can arrive while the job runner holds
 //! the library, and menu changes wait for the main thread, so the event sink never waits.
@@ -252,6 +253,8 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 /// The worker: applies the updates in order, taking every waiting one at once.
 fn work<R: Runtime>(app: &AppHandle<R>, icon: &TrayIcon<R>, updates: &Receiver<Update>) {
     let mut built: Option<Built<R>> = None;
+    #[cfg(windows)]
+    let mut dark = taskbar_is_dark();
     while let Ok(first) = updates.recv() {
         let mut rebuild = matches!(first, Update::Refresh);
         while let Ok(next) = updates.try_recv() {
@@ -268,7 +271,51 @@ fn work<R: Runtime>(app: &AppHandle<R>, icon: &TrayIcon<R>, updates: &Receiver<U
         if result.is_err() {
             trama_core::diagnostic!("WARN", "cannot update the menu bar item");
         }
+        #[cfg(windows)]
+        if follow_taskbar(icon, built.as_ref(), &mut dark).is_err() {
+            trama_core::diagnostic!("WARN", "cannot redraw the icon for the taskbar");
+        }
     }
+}
+
+/// Windows only: draws the icon again when the taskbar changed colour since it was drawn.
+/// The record dot has its own colour, and the icon that follows it is drawn for the taskbar
+/// of that moment.
+#[cfg(windows)]
+fn follow_taskbar<R: Runtime>(
+    icon: &TrayIcon<R>,
+    built: Option<&Built<R>>,
+    dark: &mut bool,
+) -> tauri::Result<()> {
+    let now = taskbar_is_dark();
+    if now == *dark {
+        return Ok(());
+    }
+    *dark = now;
+    if built.is_some_and(|built| built.model.recording) {
+        return Ok(());
+    }
+    set_icon(icon, ICON, true)
+}
+
+/// Whether the taskbar of Windows is dark, where a black icon cannot be seen. Windows keeps
+/// the colour of the taskbar apart from the one of the apps (`SystemUsesLightTheme`). When
+/// it cannot be read the taskbar counts as dark, as it is unless the user chose otherwise.
+#[cfg(windows)]
+fn taskbar_is_dark() -> bool {
+    const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    windows_registry::CURRENT_USER
+        .open(PERSONALIZE)
+        .and_then(|key| key.get_u32("SystemUsesLightTheme"))
+        .map_or(true, |light| light == 0)
+}
+
+/// A template icon in white: every pixel keeps its opacity and loses its colour.
+#[cfg(any(windows, test))]
+fn lightened(rgba: &[u8]) -> Vec<u8> {
+    rgba.chunks_exact(4)
+        .flat_map(|pixel| [u8::MAX, u8::MAX, u8::MAX, pixel[3]])
+        .collect()
 }
 
 /// The title of a meeting being processed: empty while it has none, or once it is gone; a
@@ -412,10 +459,19 @@ fn set_icon<R: Runtime>(icon: &TrayIcon<R>, png: &[u8], templated: bool) -> taur
     Ok(())
 }
 
-/// Sets the menu bar icon from `png`. Only macOS has template images and a scale.
+/// Sets the menu bar icon from `png`. Only macOS has template images and a scale: on Windows
+/// a template is drawn here in the colour that shows on the taskbar, white on a dark one.
 #[cfg(not(target_os = "macos"))]
-fn set_icon<R: Runtime>(icon: &TrayIcon<R>, png: &[u8], _templated: bool) -> tauri::Result<()> {
-    icon.set_icon(Some(Image::from_bytes(png)?))
+fn set_icon<R: Runtime>(icon: &TrayIcon<R>, png: &[u8], templated: bool) -> tauri::Result<()> {
+    let image = Image::from_bytes(png)?;
+    #[cfg(windows)]
+    if templated && taskbar_is_dark() {
+        let light = Image::new_owned(lightened(image.rgba()), image.width(), image.height());
+        return icon.set_icon(Some(light));
+    }
+    #[cfg(not(windows))]
+    let _ = templated;
+    icon.set_icon(Some(image))
 }
 
 /// Updates the progress of the meetings being processed, in place.
@@ -633,6 +689,36 @@ mod tests {
             title: title.to_owned(),
             job,
         }
+    }
+
+    /// The usual icon is black on transparent, so Windows needs it in white on a dark
+    /// taskbar; the white one has the same shape.
+    #[test]
+    fn the_template_icon_turns_white_and_keeps_its_shape() {
+        let template = Image::from_bytes(ICON).unwrap();
+        let visible = |rgba: &[u8]| {
+            rgba.chunks_exact(4)
+                .filter(|pixel| pixel[3] > 0)
+                .map(|pixel| [pixel[0], pixel[1], pixel[2]])
+                .collect::<Vec<_>>()
+        };
+        let black = visible(template.rgba());
+        assert!(!black.is_empty());
+        assert!(black.iter().all(|colour| *colour == [0, 0, 0]));
+
+        let light = lightened(template.rgba());
+        assert_eq!(light.len(), template.rgba().len());
+        assert!(
+            visible(&light)
+                .iter()
+                .all(|colour| *colour == [255, 255, 255])
+        );
+        let opacity = |rgba: &[u8]| {
+            rgba.chunks_exact(4)
+                .map(|pixel| pixel[3])
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(opacity(&light), opacity(template.rgba()));
     }
 
     /// A meeting that is gone has no title; a read that failed is not taken for that.

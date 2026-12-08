@@ -141,6 +141,9 @@ on transparent, so macOS draws it in the menu bar's own colour, light or dark. W
 meeting is transcribed its progress shows next to it ("62%"). **While recording** it
 becomes the record dot in the recording red, the only time it has a colour.
 
+- Windows has no template images: in the notification area the same threads are drawn
+  white on a dark taskbar and black on a light one, and follow the taskbar when its
+  colour changes. The record dot is the same.
 - The sources are `icons/source/tray.svg` and `icons/source/tray-recording.svg`; the
   images in `icons/tray/` are 18 pt at 2x, rendered from `apps/desktop/src-tauri` with
   `rsvg-convert -w 36 -h 36 icons/source/tray.svg -o icons/tray/tray.png` (the same for

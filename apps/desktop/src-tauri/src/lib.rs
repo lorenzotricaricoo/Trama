@@ -627,6 +627,12 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| {
+            // The taskbar of Windows changes colour with the system's: the notification-area
+            // icon is drawn again for it (see `tray.rs`).
+            #[cfg(windows)]
+            if matches!(event, WindowEvent::ThemeChanged(_)) {
+                tray::refresh(window.app_handle());
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.state::<quit::Quit>().may_close() {
                     return;
