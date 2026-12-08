@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useState } from 'react';
 import {
+  CheckCircleIcon,
   FoldersIcon,
   GearIcon,
   HouseIcon,
@@ -12,7 +13,8 @@ import {
 /**
  * Screens of the app (see docs/design/information-architecture.md). Phase 2 adds Projects
  * and the page of each project, People (a list with the page of the person picked) and
- * Doubts (the review queue); Chat comes in phase 3.
+ * Doubts (the review queue); Actions (#377) lists the actions across projects. Chat comes
+ * in phase 3.
  * A note is opened from Sources or with ⌘N, a meeting from Sources or when its recording
  * stops; neither from the sidebar. A project page opens from Projects or from the projects
  * listed in the sidebar.
@@ -21,6 +23,7 @@ export type ScreenId =
   | 'home'
   | 'sources'
   | 'projects'
+  | 'actions'
   | 'people'
   | 'doubts'
   | 'settings'
@@ -71,14 +74,29 @@ interface SettingsPlace {
   section: SettingsSection;
 }
 
-/** Where a screen opens: a meeting's moment, a note's passage, a page's item, a section of Settings. */
-type Place = number | NotePassage | ItemFocus | SettingsPlace;
+/** Whose actions the Actions screen shows: the user's or everyone's. */
+export type ActionsWhose = 'mine' | 'everyone';
+
+/** The actions to open the Actions screen on: Home's count is of everyone's (#377). */
+interface ActionsPlace {
+  whose: ActionsWhose;
+}
+
+/**
+ * Where a screen opens: a meeting's moment, a note's passage, a page's item, a section of
+ * Settings, whose actions.
+ */
+type Place = number | NotePassage | ItemFocus | SettingsPlace | ActionsPlace;
 
 export interface NavItem {
   id: Exclude<ScreenId, 'note' | 'meeting' | 'project'>;
   /** Message id of the label in the catalogs. */
   label: string;
   icon: Icon;
+  /** Message id of the label with the item's count, `nav-count` ("3 waiting") by default. */
+  countLabel?: string;
+  /** The count is of something late: amber, as an overdue date. */
+  countTone?: 'late';
   /** Where the item sits: the main list or the bottom of the sidebar. */
   place: 'main' | 'bottom';
 }
@@ -88,6 +106,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: 'home', label: 'nav-home', icon: HouseIcon, place: 'main' },
   { id: 'sources', label: 'nav-sources', icon: StackIcon, place: 'main' },
   { id: 'projects', label: 'nav-projects', icon: FoldersIcon, place: 'main' },
+  {
+    id: 'actions',
+    label: 'nav-actions',
+    icon: CheckCircleIcon,
+    countLabel: 'nav-count-overdue',
+    countTone: 'late',
+    place: 'main',
+  },
   { id: 'people', label: 'nav-people', icon: UsersIcon, place: 'main' },
   { id: 'doubts', label: 'nav-doubts', icon: SealQuestionIcon, place: 'main' },
   { id: 'settings', label: 'nav-settings', icon: GearIcon, place: 'bottom' },
@@ -128,6 +154,8 @@ export interface Navigation {
   focusItemId: string | undefined;
   /** The section Settings shows; undefined for the first one. */
   settingsSection: SettingsSection | undefined;
+  /** Whose actions the Actions screen opens on; undefined for the one it remembers. */
+  actionsWhose: ActionsWhose | undefined;
   /** Changes at every navigation, even between two notes: a key for the screen transition. */
   entry: number;
   direction: Direction;
@@ -136,7 +164,8 @@ export interface Navigation {
    * Goes to a screen; for the note screen, to a note or (without an id) to a new one,
    * optionally at a passage; for the meeting screen, to a meeting, optionally at a moment
    * (`at`, in milliseconds); for the project screen, to a project; for People, to a
-   * person; for these two, optionally at an item; for Settings, optionally at a section.
+   * person; for these two, optionally at an item; for Settings, optionally at a section;
+   * for Actions, optionally on the user's or everyone's.
    */
   navigate: (screen: ScreenId, id?: string, at?: Place) => void;
   /**
@@ -302,6 +331,10 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     settingsSection:
       state.screen === 'settings' && typeof state.at === 'object' && 'section' in state.at
         ? state.at.section
+        : undefined,
+    actionsWhose:
+      state.screen === 'actions' && typeof state.at === 'object' && 'whose' in state.at
+        ? state.at.whose
         : undefined,
     entry: state.entry,
     direction: state.direction,

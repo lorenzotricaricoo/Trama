@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { keepActions } from './ActionFilters';
 import type { Item } from './api';
-import { dueState, isOverdue, localDay, orderActions } from './due';
+import { weekStart } from '../i18n/dates';
+import { dueGroup, dueState, groupByDue, isOverdue, localDay, orderActions } from './due';
 
 /** A moment of the local day, in the zone the test runs in. */
 const at = (year: number, month: number, day: number, hour = 12, minute = 0, second = 0) =>
@@ -109,5 +110,78 @@ describe('keepActions', () => {
 
   it('keeps nothing as the user’s while the user is unknown', () => {
     expect(kept(keepActions({ kind: 'mine' }, null, now))).toEqual([]);
+  });
+});
+
+describe('dueGroup and groupByDue: the groups of the Actions screen (#377)', () => {
+  // Wednesday 9 December 2026; its week runs Monday 7 to Sunday 13 (Italian) or Sunday 6
+  // to Saturday 12 (American English).
+  const wednesday = at(2026, 12, 9, 15);
+  const monday = weekStart('it', new Date(wednesday));
+  const sunday = weekStart('en-US', new Date(wednesday));
+
+  it('is overdue before today, this week up to its last day, later after it', () => {
+    expect(dueGroup('2026-12-08', wednesday, monday)).toBe('overdue');
+    // Earlier this week but before today: overdue, not this week.
+    expect(dueGroup('2026-12-07', wednesday, monday)).toBe('overdue');
+    expect(dueGroup('2026-12-09', wednesday, monday)).toBe('week');
+    expect(dueGroup('2026-12-13', wednesday, monday)).toBe('week');
+    expect(dueGroup('2026-12-14', wednesday, monday)).toBe('later');
+    expect(dueGroup(null, wednesday, monday)).toBe('none');
+  });
+
+  it('follows the first day of the week of the user’s language', () => {
+    expect(dueGroup('2026-12-12', wednesday, sunday)).toBe('week');
+    expect(dueGroup('2026-12-13', wednesday, sunday)).toBe('later');
+    expect(dueGroup('2026-12-13', wednesday, monday)).toBe('week');
+  });
+
+  it('has only today in the week on its last day, and starts again the day after', () => {
+    const lastDay = at(2026, 12, 13, 23, 59, 59);
+    const week = weekStart('it', new Date(lastDay));
+    expect(dueGroup('2026-12-13', lastDay, week)).toBe('week');
+    expect(dueGroup('2026-12-14', lastDay, week)).toBe('later');
+    const nextMonday = at(2026, 12, 14, 0, 0, 0);
+    const next = weekStart('it', new Date(nextMonday));
+    expect(dueGroup('2026-12-13', nextMonday, next)).toBe('overdue');
+    expect(dueGroup('2026-12-20', nextMonday, next)).toBe('week');
+    expect(dueGroup('2026-12-21', nextMonday, next)).toBe('later');
+  });
+
+  describe('across a change of daylight saving time', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('keeps the week whole', () => {
+      vi.stubEnv('TZ', 'Europe/Rome');
+      // Sunday 29 March 2026, the last day of the week, skips an hour.
+      const friday = at(2026, 3, 27, 12);
+      const week = weekStart('it', new Date(friday));
+      expect(dueGroup('2026-03-29', friday, week)).toBe('week');
+      expect(dueGroup('2026-03-30', friday, week)).toBe('later');
+    });
+  });
+
+  it('puts the open actions in their groups, each by due date, and leaves the closed out', () => {
+    const groups = groupByDue(
+      [
+        action('later', '2027-01-04'),
+        action('none-1', null),
+        action('week-late', '2026-12-12'),
+        action('overdue', '2026-12-01'),
+        action('week-today', '2026-12-09'),
+        action('closed', '2026-12-01', 'done'),
+        action('none-2', null),
+        action('overdue-older', '2026-11-20'),
+      ],
+      wednesday,
+      monday,
+    );
+    const ids = (key: keyof typeof groups) => groups[key].map((item) => item.id);
+    expect(ids('overdue')).toEqual(['overdue-older', 'overdue']);
+    expect(ids('week')).toEqual(['week-today', 'week-late']);
+    expect(ids('later')).toEqual(['later']);
+    expect(ids('none')).toEqual(['none-1', 'none-2']);
   });
 });

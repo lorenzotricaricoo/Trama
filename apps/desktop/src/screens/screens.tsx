@@ -18,6 +18,7 @@ const NoteScreen = lazy(() => import('../notes/NoteScreen'));
 const MeetingScreen = lazy(() => import('../meetings/MeetingScreen'));
 const ProjectScreen = lazy(() => import('../knowledge/ProjectScreen'));
 const PeopleScreen = lazy(() => import('../knowledge/PeopleScreen'));
+const ActionsScreen = lazy(() => import('../knowledge/ActionsScreen'));
 const DoubtsScreen = lazy(() => import('../doubts/DoubtsScreen'));
 
 /** Opens a source from a list: a meeting from its start, a note at its top. */
@@ -114,6 +115,7 @@ export function Screen({
           onProjects={() => nav.navigate('projects')}
           onPeople={() => nav.navigate('people')}
           onDoubts={() => nav.navigate('doubts')}
+          onActions={() => nav.navigate('actions', undefined, { whose: 'everyone' })}
         />
       );
     case 'sources':
@@ -153,6 +155,18 @@ export function Screen({
             }
             onOpenPerson={(personId) => nav.navigate('people', personId)}
             focusItemId={nav.focusItemId}
+          />
+        </Suspense>
+      );
+    case 'actions':
+      return (
+        <Suspense fallback={null}>
+          <ActionsScreen
+            whose={nav.actionsWhose}
+            onNotice={onNotice}
+            onOpenProject={(projectId) => nav.navigate('project', projectId)}
+            onOpenPerson={(personId) => nav.navigate('people', personId)}
+            onOpenCitation={citationOpener(nav)}
           />
         </Suspense>
       );

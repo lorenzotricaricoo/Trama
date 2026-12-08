@@ -1,3 +1,4 @@
+import { localMidnight } from '../i18n/dates';
 import type { Item } from './api';
 
 /** Where an open action is against its due date: past it, due today, or later. */
@@ -41,4 +42,40 @@ export function orderActions<T extends Pick<Item, 'state' | 'dueOn'>>(
   // A stable sort: two actions due the same day keep their order.
   dated.sort((a, b) => ((a.dueOn ?? '') < (b.dueOn ?? '') ? -1 : a.dueOn === b.dueOn ? 0 : 1));
   return { open: [...dated, ...undated], closed };
+}
+
+/**
+ * The groups of the Actions screen (#377), in the order it shows them: past their date,
+ * due from today to the last day of this week, due after it, with no date.
+ */
+export type DueGroup = 'overdue' | 'week' | 'later' | 'none';
+
+export const DUE_GROUPS: readonly DueGroup[] = ['overdue', 'week', 'later', 'none'];
+
+/**
+ * The group of an open action's due date: overdue before the user's day (`now`), this week
+ * up to the last day of the week that starts at `week` (its local midnight, as Home
+ * computes it), later after it, none without a date.
+ */
+export function dueGroup(dueOn: string | null, now: number, week: number): DueGroup {
+  if (dueOn === null) return 'none';
+  if (dueState(dueOn, now) === 'overdue') return 'overdue';
+  // The first day of next week, as a calendar day: 7 local days on, across a change of
+  // daylight saving time too.
+  return dueOn < localDay(localMidnight(week, 7)) ? 'week' : 'later';
+}
+
+/**
+ * The open actions of a list in their groups, each by due date as {@link orderActions}
+ * orders them (the earliest first; the same day, and no date, in the order they came in).
+ * Closed actions are left out.
+ */
+export function groupByDue<T extends Pick<Item, 'state' | 'dueOn'>>(
+  items: readonly T[],
+  now: number,
+  week: number,
+): Record<DueGroup, T[]> {
+  const groups: Record<DueGroup, T[]> = { overdue: [], week: [], later: [], none: [] };
+  for (const item of orderActions(items).open) groups[dueGroup(item.dueOn, now, week)].push(item);
+  return groups;
 }

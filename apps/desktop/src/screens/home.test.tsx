@@ -5,7 +5,8 @@ import type { DoubtCard } from '../doubts/api';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { HomeOverview, Project } from '../knowledge/api';
 import type { SourceRow } from '../notes/api';
-import { HomeScreen, weekStart } from './HomeScreen';
+import { weekStart } from '../i18n/dates';
+import { HomeScreen } from './HomeScreen';
 import { changed, commands, fakeCore, unexpected } from '../test/core';
 import { sourceRow } from '../test/fixtures';
 
@@ -177,6 +178,7 @@ function showHome() {
     onOpenPerson: vi.fn(),
     onOpenCitation: vi.fn(),
     onDoubts: vi.fn(),
+    onActions: vi.fn(),
   };
   render(
     <I18nProvider locale="en">
@@ -394,6 +396,15 @@ describe('Home (phase 2)', () => {
     showHome();
     expect(await screen.findByText('+21 less certain')).toBeInTheDocument();
     expect(screen.getByText('open actions')).toBeInTheDocument();
+  });
+
+  it('opens the actions it counts from the count of open actions (#377)', async () => {
+    const { user, onActions } = showHome();
+    const open = await screen.findByRole('button', { name: 'open actions' });
+    await user.click(open);
+    expect(onActions).toHaveBeenCalledTimes(1);
+    // The number belongs to the same stat: the button's label sits right under it.
+    expect(open.closest('div')).toHaveTextContent('7');
   });
 
   it('shows no less certain count when there is none (#336)', async () => {

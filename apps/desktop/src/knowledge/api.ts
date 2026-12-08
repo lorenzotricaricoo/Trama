@@ -1,5 +1,6 @@
 import {
   commands,
+  type ActionOwner,
   type CitationView,
   type CuratorNoteView,
   type CuratorState,
@@ -26,6 +27,8 @@ import { allValues } from '../lib/values';
  */
 
 export type {
+  ActionOwner,
+  ActionsView,
   HistoryEntry,
   HistoryReason,
   HomePerson,
@@ -162,6 +165,13 @@ export const getPersonHistory = (id: string) => commands.getPersonHistory(id);
 
 /** Redoes an undone change, and what its undo took away. */
 export const redoChange = (changeId: string) => commands.redoChange(changeId);
+
+/**
+ * The actions across projects (#377): `owner`'s, the open ones or the `closed` ones, of
+ * every project or of one.
+ */
+export const listActions = (owner: ActionOwner, closed: boolean, projectId?: string) =>
+  commands.listActions(owner, closed, projectId ?? null);
 
 /** Closes an action by hand, or opens it again; resolves to the change to undo. */
 export const setActionClosed = (id: string, closed: boolean) =>

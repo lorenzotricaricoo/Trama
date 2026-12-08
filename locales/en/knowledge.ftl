@@ -232,6 +232,35 @@ action-due-today = Due today
 actions-closed = { $count } closed
 actions-closed-open = Closed · { $count }
 
+## The Actions screen: the actions across projects (#377)
+
+nav-actions = Actions
+# The sidebar item with the user's overdue actions, for VoiceOver: "Actions, 2 overdue".
+nav-count-overdue = { $label }, { $count } overdue
+actions-title = Actions
+actions-desc = What is owed across your projects, by due date.
+actions-whose = Whose actions
+actions-mine = Mine
+actions-everyone = Everyone
+# The groups of the open actions, by due date.
+actions-group-overdue = Overdue
+actions-group-week = Due this week
+actions-group-later = Later
+actions-group-none = No date
+actions-load-failed = Couldn’t read the actions.
+actions-reload-failed = Couldn’t read the actions again: this list may be out of date.
+actions-closed-failed = Couldn’t read the closed actions.
+actions-empty-mine-title = Nothing is in your name
+actions-empty-mine-body = The curator puts an action in your name when a meeting says you will do it.
+# Mine, before the user said who they are in the profile.
+actions-empty-me-body = The curator puts an action in your name when a meeting says you will do it. Tell it who you are, so it recognises you.
+actions-empty-me-profile = Open your profile
+actions-empty-everyone-title = No open actions
+actions-empty-everyone-body = The curator lists an action when a meeting or a note says someone will do something.
+# The dialog of the "…" menu's *Note for the curator* on this screen.
+actions-note-title = Note for the curator
+actions-note-body = About the action “{ $text }”. The curator takes it into account from now on, and it goes into the history as “by you”.
+
 ## Citations
 
 # A numbered chip after a statement; { $hint } names the source and what it opens.

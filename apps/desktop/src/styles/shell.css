@@ -249,6 +249,12 @@
     font-size var(--d2);
 }
 
+/* The user's overdue actions (#377): amber, as an overdue date on a page. */
+.side-cnt[data-tone='late'] {
+  background: var(--late-soft);
+  color: var(--late);
+}
+
 @keyframes side-cnt-pop {
   from {
     transform: scale(1.5);

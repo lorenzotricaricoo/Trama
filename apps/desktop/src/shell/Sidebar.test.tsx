@@ -1,14 +1,15 @@
-import { act, render } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { resetRecordShortcut, setRecordShortcut } from './recordShortcut';
 import { Sidebar } from './Sidebar';
 
-function renderSidebar() {
+function renderSidebar(counts?: Partial<Record<'doubts' | 'actions', number>>) {
   return render(
     <I18nProvider locale="en">
       <Sidebar
         active="home"
+        counts={counts}
         collapsed={false}
         onNavigate={vi.fn()}
         onToggle={vi.fn()}
@@ -49,5 +50,21 @@ describe('Sidebar record hint', () => {
     const { container } = renderSidebar();
     act(() => setRecordShortcut(''));
     expect(hint(container)).not.toBeInTheDocument();
+  });
+});
+
+describe('Sidebar counts', () => {
+  it('shows the user’s overdue actions on Actions, in amber, and says what they are (#377)', () => {
+    const { container } = renderSidebar({ actions: 2, doubts: 3 });
+    const actions = screen.getByRole('link', { name: 'Actions, 2 overdue' });
+    expect(actions.querySelector('.side-cnt')).toHaveAttribute('data-tone', 'late');
+    expect(screen.getByRole('link', { name: 'Doubts, 3 waiting' })).toBeInTheDocument();
+    expect(container.querySelectorAll('.side-cnt[data-tone]')).toHaveLength(1);
+  });
+
+  it('shows no count on Actions when nothing is overdue', () => {
+    const { container } = renderSidebar({ actions: 0 });
+    expect(screen.getByRole('link', { name: 'Actions' })).toBeInTheDocument();
+    expect(container.querySelector('.side-cnt')).not.toBeInTheDocument();
   });
 });

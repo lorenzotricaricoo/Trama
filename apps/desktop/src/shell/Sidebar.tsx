@@ -17,7 +17,7 @@ interface SidebarProps {
   /** The project whose page is open: its item in the list is the current one. */
   activeProjectId?: string;
   collapsed: boolean;
-  /** A number shown on an item, for example the doubts waiting. */
+  /** A number shown on an item, for example the doubts waiting, the user's overdue actions. */
   counts?: Partial<Record<NavItem['id'], number>>;
   onNavigate: (screen: NavItem['id']) => void;
   /** Confirmed projects that are not archived, listed below the main items. */
@@ -80,7 +80,7 @@ export function Sidebar({
     const current = nav.id === active && !pinned;
     const Icon = nav.icon;
     const count = counts[nav.id] ?? 0;
-    const counted = count > 0 ? t('nav-count', { label, count }) : label;
+    const counted = count > 0 ? t(nav.countLabel ?? 'nav-count', { label, count }) : label;
     return (
       <Hint key={nav.id} label={counted} shortcut={shortcut} isDisabled={!collapsed}>
         <Link
@@ -98,7 +98,7 @@ export function Sidebar({
           <span className="side-label">{label}</span>
           {count > 0 && (
             // A new count pops once; the key restarts the animation.
-            <span key={count} className="side-cnt" aria-hidden>
+            <span key={count} className="side-cnt" data-tone={nav.countTone} aria-hidden>
               {count}
             </span>
           )}

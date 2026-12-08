@@ -35,6 +35,7 @@ describe('App shell', () => {
       link('Home'),
       link('Sources'),
       link('Projects'),
+      link('Actions'),
       link('People'),
       link('Doubts'),
       link('Settings'),
@@ -75,6 +76,8 @@ describe('App shell', () => {
     await user.keyboard('{ArrowDown}');
     expect(link('Projects')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
+    expect(link('Actions')).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
     expect(link('People')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
     expect(link('Doubts')).toHaveFocus();
@@ -97,6 +100,7 @@ describe('App shell', () => {
       link('Home'),
       link('Sources'),
       link('Projects'),
+      link('Actions'),
       link('People'),
       link('Doubts'),
       link('Settings'),
@@ -262,6 +266,18 @@ describe('App shell', () => {
     // ↓ focuses Home, the first command, then Sources.
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
     expect(await title('Sources')).toBeInTheDocument();
+  });
+
+  it('opens my actions from the command bar, and finds the screen by name (#377)', async () => {
+    const { user } = renderApp();
+    await user.keyboard('{Meta>}k{/Meta}');
+    await screen.findByRole('dialog', { name: 'Command bar' });
+    await user.keyboard('actions');
+    expect(screen.getByRole('menuitem', { name: 'Actions' })).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'My actions' }));
+    expect(await title('Actions')).toBeInTheDocument();
+    expect(link('Actions')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('radio', { name: 'Mine' })).toBeChecked();
   });
 
   it('runs actions from the command bar', async () => {
