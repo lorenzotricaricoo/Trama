@@ -1,11 +1,12 @@
 //! The history of a page (the Cronologia drawer) and the commands of the user's own
-//! actions on its items: closing an action by hand, and the notes for the curator (ADR
-//! 0009, "What the user can do"). Their rules are the core's
+//! actions on its items: closing an action by hand, correcting an item (#386), and the
+//! notes for the curator (ADR 0009, "What the user can do"). Their rules are the core's
 //! (`trama_core::knowledge::edits`). Every action is a change, so it shows in the history
 //! and can be undone.
 
+use serde::Deserialize;
 use tauri::AppHandle;
-use trama_core::knowledge::edits;
+use trama_core::knowledge::edits::{self, ItemPatch};
 use trama_core::knowledge::views::history::{self, HistoryEntry};
 use trama_core::storage::{Id, Library, TargetKind};
 
@@ -77,6 +78,69 @@ pub async fn set_action_closed(
         Ok(undo_id(edits::close_action(library, id, closed)?))
     })
     .await
+}
+
+/// One correction of an item by hand (#386), as the "…" menu of a row makes it: one field
+/// at a time. An empty id or date (`null`) clears the field.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
+#[serde(tag = "field", rename_all = "camelCase")]
+pub enum ItemCorrection {
+    /// The item's text.
+    Text { text: String },
+    /// An action's owner, or no one.
+    Owner { id: Option<String> },
+    /// An action's due date (`YYYY-MM-DD`), or none.
+    DueOn { date: Option<String> },
+    /// A decision's date (`YYYY-MM-DD`), or none.
+    DecidedOn { date: Option<String> },
+    /// The item's project, or none.
+    Project { id: Option<String> },
+}
+
+/// Corrects an item: the core's rules (`edits::update_item`). An id that is not one is
+/// `invalid_id`.
+pub fn correct_item(
+    library: &mut Library,
+    id: Id,
+    correction: ItemCorrection,
+) -> CommandResult<String> {
+    let id_of = |id: Option<String>| id.as_deref().map(parse_id).transpose();
+    let patch = match correction {
+        ItemCorrection::Text { text } => ItemPatch {
+            text: Some(text),
+            ..ItemPatch::default()
+        },
+        ItemCorrection::Owner { id } => ItemPatch {
+            owner_id: Some(id_of(id)?),
+            ..ItemPatch::default()
+        },
+        ItemCorrection::DueOn { date } => ItemPatch {
+            due_on: Some(date),
+            ..ItemPatch::default()
+        },
+        ItemCorrection::DecidedOn { date } => ItemPatch {
+            decided_on: Some(date),
+            ..ItemPatch::default()
+        },
+        ItemCorrection::Project { id } => ItemPatch {
+            project_id: Some(id_of(id)?),
+            ..ItemPatch::default()
+        },
+    };
+    Ok(change_id(edits::update_item(library, id, &patch)?))
+}
+
+/// Corrects one field of an item by hand; returns the change to undo.
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub async fn update_item(
+    app: AppHandle,
+    id: String,
+    correction: ItemCorrection,
+) -> CommandResult<String> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| correct_item(library, id, correction)).await
 }
 
 /// Writes a note for the curator; returns the change to undo.
@@ -169,5 +233,122 @@ mod tests {
             note_target("source"),
             Err(CommandError::new("invalid_target"))
         );
+    }
+
+    #[test]
+    fn an_item_is_corrected_one_field_at_a_time_with_the_core_s_codes() {
+        let (_dir, mut library) = test_library();
+        let create = |library: &mut Library, kind, values: serde_json::Value| {
+            library
+                .apply_change(NewChange::create(
+                    Actor::Curator,
+                    kind,
+                    values.as_object().unwrap().clone(),
+                ))
+                .unwrap()
+                .applied()
+                .unwrap()
+                .target_id
+        };
+        let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+        let giulia = create(&mut library, TargetKind::Person, json!({"name": "Giulia"}));
+        let action = create(
+            &mut library,
+            TargetKind::Item,
+            json!({"kind": "action", "text": "Send the keys"}),
+        );
+        let decision = create(
+            &mut library,
+            TargetKind::Item,
+            json!({"kind": "decision", "text": "OAuth"}),
+        );
+        let correct = |library: &mut Library, id, correction| {
+            correct_item(library, id, correction).map(|change| !change.is_empty())
+        };
+        for (id, correction) in [
+            (
+                action,
+                ItemCorrection::Text {
+                    text: "Send the spare keys".into(),
+                },
+            ),
+            (
+                action,
+                ItemCorrection::Owner {
+                    id: Some(giulia.to_string()),
+                },
+            ),
+            (
+                action,
+                ItemCorrection::DueOn {
+                    date: Some("2026-05-22".into()),
+                },
+            ),
+            (
+                action,
+                ItemCorrection::Project {
+                    id: Some(atlas.to_string()),
+                },
+            ),
+            (action, ItemCorrection::Owner { id: None }),
+            (
+                decision,
+                ItemCorrection::DecidedOn {
+                    date: Some("2026-04-30".into()),
+                },
+            ),
+        ] {
+            assert_eq!(correct(&mut library, id, correction.clone()), Ok(true));
+        }
+        let item = library.item(action).unwrap().item;
+        assert_eq!(item.text, "Send the spare keys");
+        assert_eq!(item.owner_id, None);
+        assert_eq!(item.due_on.as_deref(), Some("2026-05-22"));
+        assert_eq!(item.project_id, Some(atlas));
+
+        for (id, correction, code) in [
+            (
+                action,
+                ItemCorrection::Owner {
+                    id: Some("x".into()),
+                },
+                "invalid_id",
+            ),
+            (
+                action,
+                ItemCorrection::Text { text: " ".into() },
+                "empty_text",
+            ),
+            (
+                decision,
+                ItemCorrection::DueOn {
+                    date: Some("2026-05-22".into()),
+                },
+                "field_not_for_kind",
+            ),
+            (
+                action,
+                ItemCorrection::DueOn {
+                    date: Some("tomorrow".into()),
+                },
+                "invalid_date",
+            ),
+            (
+                action,
+                ItemCorrection::Project {
+                    id: Some(atlas.to_string()),
+                },
+                "nothing_to_change",
+            ),
+        ] {
+            assert_eq!(
+                correct(&mut library, id, correction),
+                Err(CommandError::new(code))
+            );
+        }
+        // The payload as the frontend sends it.
+        let sent: ItemCorrection =
+            serde_json::from_value(json!({"field": "dueOn", "date": null})).unwrap();
+        assert_eq!(sent, ItemCorrection::DueOn { date: None });
     }
 }

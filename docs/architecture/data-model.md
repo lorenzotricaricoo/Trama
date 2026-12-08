@@ -1021,6 +1021,12 @@ What backs an item or a person: a quote from a source version.
 A citation in the interface opens the source at the segment's minute or at the stretch
 of the note.
 
+A citation always shows what the source said, not what the item says now. When the user
+corrects an item by hand (its text, an action's owner or due date, its project: #386),
+its evidence stays attached unchanged: the quote is the source's words that the item came
+from, and the item's text is the user's reading of them. Undoing the correction changes
+nothing in the evidence either.
+
 ### Curation
 
 One run of the curator on a source version.
@@ -1144,7 +1150,15 @@ What counts as the user's edit of a field: the last change that wrote it, or the
 creation of the record, is a change by the user made
 
 - by hand: creating, editing, closing, removing or merging. A record the user created
-  counts as changed by the user in every field;
+  counts as changed by the user in every field. Correcting an item from its "…" menu
+  (#386: its text, an action's owner or due date, a decision's date, its project) is one
+  `update` by the user with the fields corrected, so each of them is theirs: a second
+  read of the same source finds the item again by its quote and leaves it as it is,
+  another source that updates the action leaves the text, owner and date the user set
+  (and still adds its quote), and one that closes the action or replaces the decision
+  changes only the state, which the user did not set. No path of the curator writes an
+  item's project but placing an item that has none, which leaves alone an item whose
+  project the user chose or took away; the maintenance pass writes no item;
 - by undoing or redoing a change, the curator's or their own.
 
 Answering a doubt is also a change by the user (it has `doubt_id`), and it stays a
@@ -1443,9 +1457,9 @@ source and a `reason`, so the history says which source caused it, and can be un
   gets the uncalibrated threshold, the conservative one, so an item never becomes
   confident because its run is gone).
   - The user's: a creation by the user (accepting a doubt that proposed the item counts,
-    since the user chose it), or an edit of its text, kind, owner, due date or state
-    (closing an action by hand is an edit) that is in force. An undone edit no longer
-    counts.
+    since the user chose it), or an edit of its text, kind, owner, due date, date of
+    decision or state (closing an action by hand is an edit; so is a correction from the
+    item's "…" menu, #386) that is in force. An undone edit no longer counts.
   - Not the user's: moving the item to a project, merging, removing it or writing a
     curator note about it. They do not say the item is right.
   - A curator item whose creation has no confidence counts as confident: there is no

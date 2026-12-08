@@ -37,6 +37,8 @@ fakeCore(
         return Promise.resolve('change-2');
       case 'merge_people':
         return Promise.resolve('change-3');
+      case 'update_item':
+        return Promise.resolve('change-4');
       case 'undo_change':
         return Promise.resolve();
       default:
@@ -595,6 +597,25 @@ describe('People', () => {
     expect(text).toBe('Renamed “Giulia Bassi”');
     action.run();
     await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'change-1' }));
+  });
+
+  it('gives one of her actions to someone else from its menu (#386)', async () => {
+    const { user, onNotice } = renderPeople('giulia');
+    const row = (await screen.findByText('Send the test keys')).closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'More on “Send the test keys”' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Owner…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Who owns “Send the test keys”?' });
+    await user.click(await within(dialog).findByRole('option', { name: /Marco Ferri/ }));
+    await waitFor(() =>
+      expect(commands('update_item')[0]?.args).toEqual({
+        id: 'a1',
+        correction: { field: 'owner', id: 'marco' },
+      }),
+    );
+    expect(onNotice).toHaveBeenCalledWith(
+      'Now Marco Ferri’s',
+      expect.objectContaining({ label: 'Undo' }),
+    );
   });
 
   it('adds another name', async () => {

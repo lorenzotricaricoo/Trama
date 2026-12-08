@@ -29,6 +29,9 @@ pub const MAX_NOTE_CHARS: usize = 2_000;
 /// Most other names kept for the user (their profile).
 pub const MAX_ALIASES: usize = 12;
 
+/// Longest item text kept when the user edits it, in characters.
+pub const MAX_ITEM_CHARS: usize = 1_000;
+
 /// Why an edit was refused. The text of each variant is the code the interface
 /// translates (`project_not_found`, `empty_name`, …); a storage error keeps its own text.
 #[derive(Debug, thiserror::Error)]
@@ -75,9 +78,25 @@ pub enum EditError {
     /// The merge changed nothing.
     #[error("nothing_to_merge")]
     NothingToMerge,
-    /// A note written, or removed, changed nothing.
+    /// A note written, or removed, changed nothing; an item edited to the values it has.
     #[error("nothing_to_change")]
     NothingToChange,
+    /// The item is unknown, removed or merged into another.
+    #[error("item_not_found")]
+    ItemNotFound,
+    /// An item's text left empty once cleaned.
+    #[error("empty_text")]
+    EmptyText,
+    /// A field the item's kind does not have: an owner or a due date for anything but an
+    /// action, a date of decision for anything but a decision.
+    #[error("field_not_for_kind")]
+    FieldNotForKind,
+    /// Not a calendar date written `YYYY-MM-DD`.
+    #[error("invalid_date")]
+    InvalidDate,
+    /// An item moved to an archived project.
+    #[error("project_archived")]
+    ProjectArchived,
     #[error(transparent)]
     Storage(#[from] StorageError),
 }
@@ -314,6 +333,128 @@ pub fn close_action(
         NewChange::update(Actor::User, TargetKind::Item, id, fields)
     };
     apply(library, change)
+}
+
+/// What the user corrects of an item (#386). A field left `None` stays as it is; for the
+/// fields that may be empty, `Some(None)` clears it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ItemPatch {
+    /// The item in one sentence.
+    pub text: Option<String>,
+    /// For an action: who owes it, or no one.
+    pub owner_id: Option<Option<Id>>,
+    /// For an action: its due date (`YYYY-MM-DD`), or none.
+    pub due_on: Option<Option<String>>,
+    /// For a decision: when it was taken (`YYYY-MM-DD`), or not said.
+    pub decided_on: Option<Option<String>>,
+    /// The project the item belongs to, or none.
+    pub project_id: Option<Option<Id>>,
+}
+
+/// An item's text as the user typed it: on one line, without surrounding spaces, at most
+/// [`MAX_ITEM_CHARS`] long.
+fn clean_item_text(text: &str) -> Result<String, EditError> {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line: String = line.chars().take(MAX_ITEM_CHARS).collect();
+    if line.is_empty() {
+        return Err(EditError::EmptyText);
+    }
+    Ok(line)
+}
+
+/// A date the user gave, or none: a calendar day written `YYYY-MM-DD`.
+fn date_value(date: Option<&str>) -> Result<Value, EditError> {
+    match date.map(str::trim) {
+        None => Ok(Value::Null),
+        Some(date) if crate::curator::is_date(date) => Ok(date.into()),
+        Some(_) => Err(EditError::InvalidDate),
+    }
+}
+
+/// A person an action can be given to: known, neither removed nor merged.
+fn assignable_person(library: &Library, id: Id) -> Result<Id, EditError> {
+    match editable_person(library, id) {
+        Ok(person) => Ok(person.id),
+        Err(EditError::Storage(err)) if is_not_found(&err) => Err(EditError::PersonNotFound),
+        Err(err) => Err(err),
+    }
+}
+
+/// A project an item can be moved to: known, neither removed, merged nor archived.
+fn movable_project(library: &Library, id: Id) -> Result<Id, EditError> {
+    let project = match editable_project(library, id) {
+        Ok(project) => project,
+        Err(EditError::Storage(err)) if is_not_found(&err) => {
+            return Err(EditError::ProjectNotFound);
+        }
+        Err(err) => return Err(err),
+    };
+    if project.archived_at.is_some() {
+        return Err(EditError::ProjectArchived);
+    }
+    Ok(project.id)
+}
+
+/// Corrects an item by hand (#386): its text, an action's owner and due date, a
+/// decision's date, its project. All the fields given are one change by the user, so one
+/// *Undo* takes them back, and each is then the user's: a later run of the curator, on
+/// any source, leaves it as it is (the change API's guard of the fields the user changed
+/// last). The quotes stay attached: they show what the source said. Returns the change
+/// to undo; refused when the item is gone, a field does not fit its kind, a value makes
+/// no sense, or nothing would change.
+pub fn update_item(library: &mut Library, id: Id, patch: &ItemPatch) -> Result<Change, EditError> {
+    let item = match library.item(id) {
+        Ok(entry) => entry.item,
+        Err(err) if is_not_found(&err) => return Err(EditError::ItemNotFound),
+        Err(err) => return Err(err.into()),
+    };
+    if item.removed_at.is_some() || item.merged_into_id.is_some() {
+        return Err(EditError::ItemNotFound);
+    }
+    let action = item.kind == ItemKind::Action;
+    let decision = item.kind == ItemKind::Decision;
+    if (!action && (patch.owner_id.is_some() || patch.due_on.is_some()))
+        || (!decision && patch.decided_on.is_some())
+    {
+        return Err(EditError::FieldNotForKind);
+    }
+    let mut fields = Fields::new();
+    if let Some(text) = &patch.text {
+        fields.insert("text".into(), clean_item_text(text)?.into());
+    }
+    if let Some(owner) = patch.owner_id {
+        let owner = owner
+            .map(|owner| assignable_person(library, owner))
+            .transpose()?;
+        fields.insert(
+            "owner_id".into(),
+            owner.map_or(Value::Null, |id| id.to_string().into()),
+        );
+    }
+    if let Some(due_on) = &patch.due_on {
+        fields.insert("due_on".into(), date_value(due_on.as_deref())?);
+    }
+    if let Some(decided_on) = &patch.decided_on {
+        fields.insert("decided_on".into(), date_value(decided_on.as_deref())?);
+    }
+    if let Some(project) = patch.project_id {
+        let project = project
+            .map(|project| movable_project(library, project))
+            .transpose()?;
+        fields.insert(
+            "project_id".into(),
+            project.map_or(Value::Null, |id| id.to_string().into()),
+        );
+    }
+    if fields.is_empty() {
+        return Err(EditError::NothingToChange);
+    }
+    // The change API writes only the fields whose value differs, and nothing when none do.
+    apply(
+        library,
+        NewChange::update(Actor::User, TargetKind::Item, id, fields),
+    )?
+    .ok_or(EditError::NothingToChange)
 }
 
 /// A note as the user typed it: without surrounding spaces, at most [`MAX_NOTE_CHARS`].

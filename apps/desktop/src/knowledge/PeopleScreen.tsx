@@ -21,6 +21,7 @@ import {
 } from './api';
 import { ActionList, useActionFolds } from './ActionList';
 import { ActionRow, useActionHandlers } from './ActionRow';
+import { useItemEdits } from './ItemEdit';
 import { AliasDialog } from './AliasDialog';
 import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes } from './CuratorNotes';
@@ -196,9 +197,12 @@ function PersonDetail({
   const [dialog, setDialog] = useState<'alias' | 'merge' | null>(null);
   const title = useRef<EditableTitleHandle>(null);
   useItemFocus(focusItemId, page !== undefined);
+  // Correcting an action by hand (#386): its text in place, the other fields in a dialog.
+  const { edits, dialog: editDialog } = useItemEdits(onNotice);
   const handlers = useActionHandlers({
     onNotice,
     onNote: noteOn,
+    edits,
     sources: page?.sources ?? [],
     onOpenCitation,
   });
@@ -430,6 +434,7 @@ function PersonDetail({
         onNotice={onNotice}
       />
 
+      {editDialog}
       <AliasDialog
         isOpen={dialog === 'alias'}
         name={name}

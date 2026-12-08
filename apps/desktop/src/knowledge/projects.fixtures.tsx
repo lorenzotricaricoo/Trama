@@ -46,6 +46,8 @@ fakeCore(core, (cmd, args) => {
       return core.projects ? Promise.resolve(core.projects) : Promise.reject('storage');
     case 'merge_projects':
       return Promise.resolve('change-2');
+    case 'update_item':
+      return Promise.resolve('change-3');
     case 'undo_change':
       return Promise.resolve();
     default:

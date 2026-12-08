@@ -36,6 +36,83 @@ fn two_people_created_separately_are_proposed_for_merging_with_the_evidence() {
     assert_eq!(quotes, ["Bob Esposito", "Roberto Esposito"]);
 }
 
+/// #386: the pass never touches an item, so what the user corrected of one (its text,
+/// owner, due date and project) stays as they made it, through the pass and through the
+/// merge it asks about, accepted.
+#[test]
+fn the_pass_leaves_an_item_as_the_user_corrected_it() {
+    use trama_core::knowledge::edits::{ItemPatch, update_item};
+    let server = MockServer::start_with(judge);
+    let setup = Setup::new(&server, true);
+    let (action, bob, faro) = {
+        let mut library = setup.lib();
+        let (_, bob) = two_espositos(&mut library);
+        let orsa = library.projects().unwrap()[0].id;
+        let faro = project(&mut library, "Faro", &[]);
+        let version = meeting(
+            &mut library,
+            ManualClock::START + 2 * DAY,
+            "Bob Esposito porta il banco.",
+            Some(orsa),
+        );
+        let action = item(
+            &mut library,
+            ItemKind::Action,
+            "Portare il banco",
+            orsa,
+            &version,
+            "Bob Esposito porta il banco",
+        );
+        let patch = ItemPatch {
+            text: Some("Portare il banco allo stand".into()),
+            owner_id: Some(Some(bob)),
+            due_on: Some(Some("2026-06-03".into())),
+            project_id: Some(Some(faro)),
+            ..ItemPatch::default()
+        };
+        update_item(&mut library, action, &patch).unwrap();
+        (action, bob, faro)
+    };
+    let as_corrected = |library: &Library| {
+        let item = library.item(action).unwrap().item;
+        assert_eq!(
+            (
+                item.text.as_str(),
+                item.owner_id,
+                item.due_on.as_deref(),
+                item.project_id,
+                item.state
+            ),
+            (
+                "Portare il banco allo stand",
+                Some(bob),
+                Some("2026-06-03"),
+                Some(faro),
+                ItemState::Open
+            )
+        );
+    };
+
+    assert_eq!(setup.pass().state, JobState::Done);
+    let mut library = setup.lib();
+    as_corrected(&library);
+    let doubts = library.open_doubts().unwrap();
+    assert_eq!(doubts.len(), 1, "{doubts:#?}");
+    assert!(
+        doubts[0].question.options[0]
+            .changes
+            .iter()
+            .all(|change| change.target_kind != TargetKind::Item),
+        "{doubts:#?}"
+    );
+    // Bob is Roberto: the action is read as Roberto's, its fields stay.
+    let merge = doubts[0].question.options[0].key.clone();
+    library
+        .answer_doubt(doubts[0].id, DoubtAnswer::choose(&merge))
+        .unwrap();
+    as_corrected(&library);
+}
+
 #[test]
 fn a_merge_refused_or_undone_is_never_proposed_again() {
     let server = MockServer::start_with(judge);

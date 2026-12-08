@@ -122,6 +122,76 @@ fn what_the_user_writes_or_edits_is_confident_and_an_undone_edit_is_not() {
     assert!(confident(&library, closed));
 }
 
+/// Correcting an item's text, owner or due date by hand (#386) vouches for it: it is no
+/// longer less certain, until the correction is undone, and again once it is redone.
+#[test]
+fn a_correction_by_hand_confirms_the_item() {
+    use trama_core::knowledge::edits::{ItemPatch, update_item};
+    let (_dir, _clock, mut library) = library();
+    let haiku = curation(&mut library, "claude-haiku-5-5");
+    let marco = library
+        .apply_change(NewChange::create(
+            Actor::Curator,
+            TargetKind::Person,
+            fields(json!({"name": "Marco"})),
+        ))
+        .unwrap()
+        .applied()
+        .unwrap()
+        .target_id;
+    for patch in [
+        ItemPatch {
+            text: Some("Rivedere i testi della home".into()),
+            ..ItemPatch::default()
+        },
+        ItemPatch {
+            owner_id: Some(Some(marco)),
+            ..ItemPatch::default()
+        },
+        ItemPatch {
+            due_on: Some(Some("2026-05-22".into())),
+            ..ItemPatch::default()
+        },
+    ] {
+        let unsure = action(
+            &mut library,
+            "Rivedere i testi",
+            Some((haiku, 0.4)),
+            Actor::Curator,
+        );
+        assert!(!confident(&library, unsure));
+        let change = update_item(&mut library, unsure, &patch).unwrap();
+        assert!(confident(&library, unsure), "{patch:?}");
+        library.undo_change(change.id).unwrap();
+        assert!(!confident(&library, unsure), "{patch:?} undone");
+        library.redo_change(change.id).unwrap();
+        assert!(confident(&library, unsure), "{patch:?} redone");
+    }
+    // Moving it to a project says where it belongs, not that it is right.
+    let atlas = library
+        .apply_change(NewChange::create(
+            Actor::User,
+            TargetKind::Project,
+            fields(json!({"name": "Atlas"})),
+        ))
+        .unwrap()
+        .applied()
+        .unwrap()
+        .target_id;
+    let moved = action(
+        &mut library,
+        "Rivedere i prezzi",
+        Some((haiku, 0.4)),
+        Actor::Curator,
+    );
+    let patch = ItemPatch {
+        project_id: Some(Some(atlas)),
+        ..ItemPatch::default()
+    };
+    update_item(&mut library, moved, &patch).unwrap();
+    assert!(!confident(&library, moved));
+}
+
 #[test]
 fn moving_an_item_or_writing_a_note_about_it_says_nothing_of_whether_it_is_right() {
     let (_dir, _clock, mut library) = library();

@@ -419,6 +419,45 @@ action-note = Nota per il curatore…
 action-open-source = Apri la fonte
 action-has-note = Ha una nota per il curatore
 
+## Correggere una voce a mano (#386)
+
+item-edit-text = Modifica il testo
+item-edit-owner = Responsabile…
+item-edit-due = Scadenza…
+item-edit-project = Sposta in un progetto…
+item-edit-cancel = Annulla
+# Il campo del testo di una voce, al posto del testo, per i lettori di schermo.
+item-text-label = Testo della voce
+item-text-hint = Invio salva, Esc annulla.
+item-text-edited = Testo modificato
+item-owner-title = Di chi è “{ $text }”?
+item-owner-search = Cerca tra le persone
+item-owner-list = Persone
+item-owner-none = Nessuno
+item-owner-failed = Non riesco a leggere le persone ora.
+item-owner-set = Ora è di { $name }
+item-owner-cleared = Non è più di nessuno
+item-due-title = Scadenza di “{ $text }”
+item-due-label = Scadenza
+item-due-none = Nessuna data
+item-due-save = Salva la data
+item-due-set = Entro il { $date }
+item-due-cleared = Senza scadenza
+item-project-title = Sposta “{ $text }” in…
+item-project-search = Cerca tra i progetti
+item-project-list = Progetti
+item-project-none = Nessun progetto
+item-project-failed = Non riesco a leggere i progetti ora.
+item-project-moved = Spostata in { $name }
+item-project-cleared = Tolta dal suo progetto
+item-edit-failed = La voce non è stata modificata. Riprova.
+item-edit-empty-text = Il testo non può essere vuoto.
+item-edit-invalid-date = Quella data non esiste.
+item-edit-project-archived = Quel progetto è archiviato: ripristinalo prima.
+item-edit-project-gone = Quel progetto non c'è più.
+item-edit-person-gone = Quella persona non c'è più.
+item-edit-gone = Questa voce non c'è più.
+
 ## Note per il curatore
 
 note-write = Nota per il curatore

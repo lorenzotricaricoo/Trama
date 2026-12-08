@@ -251,6 +251,11 @@ pub(crate) mod unions {
             NothingToMerge = "nothing_to_merge",
             SamePerson = "same_person",
             SameProject = "same_project",
+            ItemNotFound = "item_not_found",
+            EmptyText = "empty_text",
+            FieldNotForKind = "field_not_for_kind",
+            InvalidDate = "invalid_date",
+            ProjectArchived = "project_archived",
             // The configuration (`config_error`).
             UnsupportedLanguage = "unsupported_language",
             UnknownAppearance = "unknown_appearance",
@@ -418,6 +423,11 @@ fn core_error_codes() -> Vec<String> {
         EditError::CannotMergeMe,
         EditError::NothingToMerge,
         EditError::NothingToChange,
+        EditError::ItemNotFound,
+        EditError::EmptyText,
+        EditError::FieldNotForKind,
+        EditError::InvalidDate,
+        EditError::ProjectArchived,
         EditError::Storage(corrupt()),
     ];
     for err in &edits {
@@ -437,6 +447,11 @@ fn core_error_codes() -> Vec<String> {
             | EditError::CannotMergeMe
             | EditError::NothingToMerge
             | EditError::NothingToChange
+            | EditError::ItemNotFound
+            | EditError::EmptyText
+            | EditError::FieldNotForKind
+            | EditError::InvalidDate
+            | EditError::ProjectArchived
             | EditError::Storage(_) => {}
         }
     }
