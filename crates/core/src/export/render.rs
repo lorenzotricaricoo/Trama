@@ -320,9 +320,16 @@ fn item_lines(format: &Format, item: &ItemDoc, said_apart: bool) -> Vec<String> 
         details.join(" · ")
     )];
     for quote in &item.quotes {
+        // A meeting's minute, or a PDF's page.
         let at = quote
             .at_ms
-            .map(|at| format!(" ({})", clock(at)))
+            .map(clock)
+            .or_else(|| {
+                quote
+                    .page
+                    .map(|page| format.t1("export-page", "page", &page.to_string()))
+            })
+            .map(|at| format!(" ({at})"))
             .unwrap_or_default();
         lines.push(format!("  > {}{at}", plain_markdown(&quote.text)));
     }

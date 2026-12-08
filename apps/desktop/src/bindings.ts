@@ -719,6 +719,8 @@ export type CitationView = {
 	/**  For a note: the stretch quoted, in characters of the version quoted. */
 	charStart: number | null,
 	charEnd: number | null,
+	/**  For a document with pages (a PDF): the page the stretch starts on, from 1. */
+	page: number | null,
 };
 
 /**

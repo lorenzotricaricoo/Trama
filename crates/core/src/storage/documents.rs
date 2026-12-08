@@ -52,6 +52,18 @@ pub fn original_path(id: Id, format: &str) -> String {
     format!("{DOCUMENTS_DIR}/{id}/original.{format}")
 }
 
+/// The page, from 1, that the character `at` of a document's text is on, given where each
+/// page starts ([`Library::document_pages`]); `None` for a text without pages. A page
+/// with no text starts at the blank line before the next page's text, so no passage is
+/// ever put on it.
+pub fn page_at(starts: &[usize], at: u32) -> Option<u32> {
+    if starts.is_empty() {
+        return None;
+    }
+    let at = usize::try_from(at).ok()?;
+    u32::try_from(starts.partition_point(|&start| start <= at).max(1)).ok()
+}
+
 impl Library {
     /// The folder, relative to the library, that holds the kept original of the document
     /// `id`; deleting the document for good deletes it ([`Library::purge_trash`]).

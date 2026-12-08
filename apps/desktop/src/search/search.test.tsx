@@ -293,6 +293,7 @@ describe('Opening an item found', () => {
       quote: 'the quote',
       charStart: 4,
       charEnd: 13,
+      page: null,
     };
     open({ item: action, excerpt: '', project: null, opens: { page: 'source', source, citation } });
     expect(openCitation).toHaveBeenCalledWith(citation, source);

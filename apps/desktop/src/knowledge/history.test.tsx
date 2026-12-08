@@ -86,6 +86,7 @@ const KEYS = item({
       quote: 'Giulia sends the keys',
       charStart: null,
       charEnd: null,
+      page: null,
     },
   ],
 });

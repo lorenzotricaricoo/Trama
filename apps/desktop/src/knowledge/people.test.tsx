@@ -83,6 +83,7 @@ const GIULIA_PAGE: PersonPage = {
                 quote: 'Giulia moves the servers',
                 charStart: null,
                 charEnd: null,
+                page: null,
               },
             ],
           },
@@ -123,6 +124,7 @@ const GIULIA_PAGE: PersonPage = {
       quote: 'Giulia moves the servers',
       charStart: null,
       charEnd: null,
+      page: null,
     },
     {
       sourceId: 'kickoff',
@@ -131,6 +133,7 @@ const GIULIA_PAGE: PersonPage = {
       quote: 'Giulia has the keys',
       charStart: null,
       charEnd: null,
+      page: null,
     },
   ],
   sources: [KICKOFF, REVIEW],

@@ -30,6 +30,8 @@ export-sources = Fonti
 export-you = Tu
 export-due = entro il { $date }
 export-decided = decisa il { $date }
+# La pagina di un PDF in cui si trova una citazione.
+export-page = p. { $page }
 export-owner = responsabile: { $name }
 export-item-kind = { $kind ->
     [decision] Decisione

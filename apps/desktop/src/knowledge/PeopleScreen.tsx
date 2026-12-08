@@ -32,7 +32,7 @@ import { useItemEdits } from './ItemEdit';
 import { AliasDialog } from './AliasDialog';
 import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes } from './CuratorNotes';
-import { initials, personName, quoteText } from './format';
+import { citationPage, initials, personName, quoteText } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
 import { splitByConfidence } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
@@ -423,7 +423,9 @@ function PersonDetail({
                     }
                     onPress={() => onOpenCitation(mention, source)}
                   >
-                    {atMeeting ? formatClock(mention.atMs ?? 0) : t('person-mention-passage')}
+                    {atMeeting
+                      ? formatClock(mention.atMs ?? 0)
+                      : (citationPage(t, mention) ?? t('person-mention-passage'))}
                   </Button>
                   <span className="pj-role pp-src">
                     {sourceName} · {day(source.occurredAt)}

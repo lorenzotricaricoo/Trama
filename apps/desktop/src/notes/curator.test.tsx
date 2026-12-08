@@ -116,6 +116,7 @@ function knowledge(overrides: Partial<SourceKnowledge> = {}): SourceKnowledge {
             quote: QUOTE,
             charStart: start,
             charEnd: start + QUOTE.length,
+            page: null,
           },
         ],
       },
@@ -235,6 +236,7 @@ describe('Note page: the curator (phase 2)', () => {
               quote: stale,
               charStart: start,
               charEnd: end,
+              page: null,
             },
           ],
         },
@@ -258,7 +260,15 @@ describe('Note page: the curator (phase 2)', () => {
         {
           ...item!,
           citations: [
-            { sourceId: NOTE_ID, role: 'opened', atMs: null, quote, charStart: 0, charEnd: 1 },
+            {
+              sourceId: NOTE_ID,
+              role: 'opened',
+              atMs: null,
+              quote,
+              charStart: 0,
+              charEnd: 1,
+              page: null,
+            },
           ],
         },
       ],

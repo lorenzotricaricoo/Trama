@@ -15,6 +15,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { formatClock, useDay } from '../i18n/dates';
 import { Citations, type OpenCitation } from '../knowledge/Citations';
 import type { ProjectRow } from '../knowledge/api';
+import { citationPage } from '../knowledge/format';
 import { rise } from '../knowledge/Tile';
 import { useCoreQuery } from '../knowledge/useCoreQuery';
 import { sourceCounts, type SourceRow } from '../notes/api';
@@ -318,6 +319,7 @@ function Sources({ turn, onOpenCitation }: { turn: TurnView; onOpenCitation: Ope
           t(source.kind === 'meeting' ? 'ask-kind-meeting' : 'ask-kind-note'),
           day(source.occurredAt),
           source.kind === 'meeting' && citation.atMs !== null ? formatClock(citation.atMs) : null,
+          source.kind === 'document' ? citationPage(t, citation) : null,
         ]
           .filter(Boolean)
           .join(' · ');

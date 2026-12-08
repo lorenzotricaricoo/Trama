@@ -169,6 +169,19 @@ fn said_at(
     Ok(text)
 }
 
+/// The page a citation's stretch starts on, for a document with pages (a PDF), as its
+/// source is now.
+fn page_of(library: &Library, citation: &crate::storage::TurnCitation) -> Result<Option<u32>> {
+    let Some(start) = citation.char_start else {
+        return Ok(None);
+    };
+    let Some(version) = library.current_version(citation.source_id)? else {
+        return Ok(None);
+    };
+    let starts = library.document_pages(version.id)?;
+    Ok(crate::storage::page_at(&starts, start))
+}
+
 fn turn_view(library: &Library, turn: Turn) -> Result<TurnView> {
     let mut order: Vec<Id> = Vec::new();
     for citation in turn.sentences.iter().flat_map(|s| &s.citations) {
@@ -204,6 +217,7 @@ fn turn_view(library: &Library, turn: Turn) -> Result<TurnView> {
                 quote: said_at(library, citation, &mut segments)?,
                 char_start: citation.char_start,
                 char_end: citation.char_end,
+                page: page_of(library, citation)?,
             });
         }
         sentences.push(TurnSentenceView {

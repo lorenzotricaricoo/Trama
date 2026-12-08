@@ -425,3 +425,84 @@ fn an_overview_that_cannot_be_read_is_a_storage_error() {
     let err = pages::person_page(&library, subjects.person).unwrap_err();
     assert_eq!(err.to_string(), "storage");
 }
+
+/// A quote of a PDF says the page it is on; a quote of a note has no page (#433).
+#[test]
+fn a_quote_of_a_pdf_says_its_page() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+    let id = crate::storage::new_id();
+    let text = "Ricavi in crescita\n\nCosti fermi al 2025";
+    library
+        .import_document(&crate::storage::NewDocument {
+            id,
+            title: "Bilancio",
+            text,
+            format: "pdf",
+            file_name: "Bilancio.pdf",
+            file_bytes: 1_000,
+            sha256: &"0".repeat(64),
+            original_path: None,
+            occurred_at: 0,
+        })
+        .unwrap()
+        .unwrap();
+    let version = library.current_version(id).unwrap().unwrap();
+    // Page 2 starts after the blank line.
+    library.set_document_pages(version.id, &[0, 20]).unwrap();
+    let note = library.create_note("Appunti", "Costi fermi").unwrap();
+    let note_version = library.current_version(note.id).unwrap().unwrap();
+    let quote = |version_id, start: u32, text: &str| NewEvidence {
+        role: EvidenceRole::Opened,
+        version_id,
+        segment_id: None,
+        recording_note_id: None,
+        char_start: Some(start),
+        char_end: Some(start + text.chars().count() as u32),
+        quote: text.into(),
+    };
+    let item = create_with(
+        &mut library,
+        vec![
+            quote(version.id, 20, "Costi fermi al 2025"),
+            quote(version.id, 0, "Ricavi"),
+            quote(note_version.id, 0, "Costi fermi"),
+        ],
+    );
+    let evidence = library.item(item).unwrap().evidence;
+    let mut citations = Citations::new();
+    citations.read(&library, &evidence).unwrap();
+    let pages: Vec<Option<u32>> = evidence
+        .iter()
+        .map(|quote| citations.citation(quote).unwrap().page)
+        .collect();
+    assert_eq!(pages, [Some(2), Some(1), None]);
+}
+
+fn create_with(library: &mut Library, evidence: Vec<NewEvidence>) -> Id {
+    library
+        .apply_change(
+            NewChange::create(
+                Actor::Curator,
+                TargetKind::Item,
+                fields(json!({"kind": "decision", "text": "Costi fermi"})),
+            )
+            .with_evidence(evidence),
+        )
+        .unwrap()
+        .applied()
+        .unwrap()
+        .target_id
+}
+
+#[test]
+fn a_page_is_found_from_where_the_pages_start() {
+    use crate::storage::page_at;
+    assert_eq!(page_at(&[], 5), None);
+    assert_eq!(page_at(&[0, 20, 40], 0), Some(1));
+    assert_eq!(page_at(&[0, 20, 40], 19), Some(1));
+    assert_eq!(page_at(&[0, 20, 40], 20), Some(2));
+    assert_eq!(page_at(&[0, 20, 40], 400), Some(3));
+    // Page 2 has no text: it starts at the blank line before page 3, which starts 2 later.
+    assert_eq!(page_at(&[0, 18, 20], 20), Some(3));
+}

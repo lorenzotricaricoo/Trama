@@ -49,6 +49,7 @@ fn citation(source: &str, at_ms: Option<i64>) -> CitationView {
         quote: "quoted".into(),
         char_start: None,
         char_end: None,
+        page: None,
     }
 }
 

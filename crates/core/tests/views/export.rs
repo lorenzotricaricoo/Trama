@@ -400,6 +400,61 @@ fn a_document_goes_with_the_copy_of_its_file() {
     );
 }
 
+/// A quote of a PDF says its page in the document's file, in English and Italian (#433).
+#[test]
+fn a_quote_of_a_pdf_says_its_page() {
+    let mut f = library();
+    let id = uuid::Uuid::now_v7();
+    let now = f.library.now();
+    f.library
+        .import_document(&NewDocument {
+            id,
+            title: "Budget",
+            text: "Revenue is growing\n\nCosts stay at the 2025 level",
+            format: "pdf",
+            file_name: "Budget.pdf",
+            file_bytes: 1_000,
+            sha256: &"e".repeat(64),
+            original_path: None,
+            occurred_at: now,
+        })
+        .unwrap()
+        .unwrap();
+    let version = f.library.current_version(id).unwrap().unwrap();
+    f.library.set_document_pages(version.id, &[0, 20]).unwrap();
+    let quote = "Costs stay at the 2025 level";
+    f.library
+        .apply_change(
+            NewChange::create(
+                Actor::Curator,
+                TargetKind::Item,
+                fields(json!({"kind": "decision", "text": "Keep costs flat"})),
+            )
+            .with_evidence(vec![NewEvidence {
+                role: EvidenceRole::Opened,
+                version_id: version.id,
+                segment_id: None,
+                recording_note_id: None,
+                char_start: Some(20),
+                char_end: Some(20 + quote.len() as u32),
+                quote: quote.into(),
+            }]),
+        )
+        .unwrap();
+    let doc = source_doc(&f.library, id).unwrap();
+    let links = Links::default();
+    let english = render_source(&doc, &format("en"), &links);
+    assert!(
+        english.contains(&format!("  > {quote} (p. 2)")),
+        "{english}"
+    );
+    let italian = render_source(&doc, &format("it"), &links);
+    assert!(
+        italian.contains(&format!("  > {quote} (p. 2)")),
+        "{italian}"
+    );
+}
+
 /// How long the export of a large library takes, and the longest step, which bounds how
 /// long the library is held at a time. Not run by default: it builds 2,000 meetings.
 ///

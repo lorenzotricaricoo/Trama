@@ -41,12 +41,21 @@ describe('Opening citations', () => {
         quote: 'x',
         charStart: null,
         charEnd: null,
+        page: null,
       },
       KICKOFF,
     );
     expect(navigate).toHaveBeenCalledWith('meeting', 'kickoff', 764_000);
     open(
-      { sourceId: 'roles', role: 'opened', atMs: null, quote: 'groups', charStart: 4, charEnd: 10 },
+      {
+        sourceId: 'roles',
+        role: 'opened',
+        atMs: null,
+        quote: 'groups',
+        charStart: 4,
+        charEnd: 10,
+        page: null,
+      },
       ROLES,
     );
     expect(navigate).toHaveBeenLastCalledWith('note', 'roles', {

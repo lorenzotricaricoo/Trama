@@ -167,6 +167,7 @@ function basePage(
             quote: 'We go with OAuth',
             charStart: null,
             charEnd: null,
+            page: null,
           },
         ],
       }),
@@ -182,6 +183,7 @@ function basePage(
             quote: 'groups in the token',
             charStart: 10,
             charEnd: 29,
+            page: null,
           },
         ],
       }),
@@ -223,6 +225,7 @@ export const AT_KICKOFF: Citation = {
   quote: 'the portal',
   charStart: null,
   charEnd: null,
+  page: null,
 };
 const IN_ROLES: Citation = {
   sourceId: 'roles',
@@ -231,6 +234,7 @@ const IN_ROLES: Citation = {
   quote: 'groups in the token',
   charStart: 10,
   charEnd: 29,
+  page: null,
 };
 
 /** The overview as the page writer leaves it: a goal and a state, every statement cited. */

@@ -14,7 +14,7 @@ import type { ShowNotice } from '../shell/Notice';
 import { setActionClosed, type Item, type Person } from './api';
 import type { OpenCitation } from './Citations';
 import { EditMenuItems, focusRowMenu, ItemTextField, onEditMenu, type ItemEdits } from './ItemEdit';
-import { initials, personName } from './format';
+import { citationPage, initials, personName } from './format';
 import { useChangeNotice } from './useChangeNotice';
 import './history.css';
 import { formatClock, useDay, useLocalDay } from '../i18n/dates';
@@ -264,7 +264,14 @@ function ActionMenu({
         >
           <ArrowSquareOutIcon aria-hidden />
           <span className="pj-menu-text">{t('action-open-source')}</span>
-          {source && <span className="pj-menu-meta">{at ?? format.name(source)}</span>}
+          {source && (
+            <span className="pj-menu-meta">
+              {at ??
+                [format.name(source), citation && citationPage(t, citation)]
+                  .filter(Boolean)
+                  .join(' · ')}
+            </span>
+          )}
         </MenuItem>
       )}
     </MenuButton>
