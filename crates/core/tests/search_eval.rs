@@ -1623,3 +1623,69 @@ fn report_answer_context() {
             .collect(),
     );
 }
+
+/// The requests the answer would send for every question, with what each label stands for
+/// in the ids of the truth: the input of `evaluate.py answers`, which asks a real model and
+/// scores the replies. Written to the file `TRAMA_ANSWER_CASES` names.
+#[test]
+#[ignore = "writes the cases of `evaluate.py answers`: run it with TRAMA_ANSWER_CASES set"]
+fn write_answer_cases() {
+    use trama_core::answer::{self, Scope};
+    let Some(path) = std::env::var_os("TRAMA_ANSWER_CASES") else {
+        panic!("TRAMA_ANSWER_CASES must name the file to write");
+    };
+    let world = build(true);
+    let item_names: HashMap<String, &String> = world
+        .item_ids
+        .iter()
+        .map(|(name, id)| (id.to_string(), name))
+        .collect();
+    let source_names: HashMap<String, &String> = world
+        .source_ids
+        .iter()
+        .map(|(name, id)| (id.to_string(), name))
+        .collect();
+    let cases: Vec<Value> = questions()
+        .iter()
+        .map(|question| {
+            let asked = answer::Question {
+                text: question.text.clone(),
+                scope: Scope::Everything,
+                earlier: Vec::new(),
+            };
+            let gathered = answer::gather(&world.library, &asked).unwrap();
+            let fitted = answer::fit(&asked, &gathered, u32::MAX);
+            let labels: serde_json::Map<String, Value> = fitted
+                .given()
+                .map(|(label, place, item)| {
+                    (
+                        label.to_owned(),
+                        json!({
+                            "source": source_names.get(&place.source_id),
+                            "item": item.and_then(|id| item_names.get(id)),
+                        }),
+                    )
+                })
+                .collect();
+            json!({
+                "id": question.id,
+                "kind": question.kind,
+                "question": question.text,
+                "messages": [
+                    {"role": "system", "content": answer::system_prompt()},
+                    {"role": "user", "content": fitted.message},
+                ],
+                "labels": labels,
+                "expect": {"items": question.items, "sources": question.sources},
+            })
+        })
+        .collect();
+    let file = json!({
+        "prompt_version": answer::ANSWER_PROMPT_VERSION,
+        "max_tokens": answer::ANSWER_OUTPUT_TOKENS,
+        "schema": answer::schema().schema,
+        "cases": cases,
+    });
+    std::fs::write(&path, serde_json::to_string_pretty(&file).unwrap()).unwrap();
+    println!("{} cases written", file["cases"].as_array().unwrap().len());
+}

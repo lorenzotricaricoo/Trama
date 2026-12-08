@@ -247,6 +247,16 @@ pub struct Fitted {
     pub passages: u32,
 }
 
+impl Fitted {
+    /// What each label stands for: its place, and the item for an item. For the
+    /// evaluation, which scores a reply in the labels the model read.
+    pub fn given(&self) -> impl Iterator<Item = (&str, &Place, Option<&str>)> {
+        self.labels
+            .iter()
+            .map(|(label, given)| (label.as_str(), &given.place, given.item_id.as_deref()))
+    }
+}
+
 /// The system prompt.
 pub fn system_prompt() -> String {
     ANSWER_PROMPT.to_owned()
