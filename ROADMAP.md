@@ -49,6 +49,11 @@ since:
 
 Three tracks run side by side. Each has one thing in progress.
 
+In the tables, *done* is a step the maintainer has used; *in `main`* is one that is merged
+and passes its tests on Windows and Linux, and that nobody has tried in the app yet. Most
+of 8 December is the second kind: trying it, on the installed app and on a Mac, is the
+next step of all three tracks.
+
 ### Safe data
 
 *Useful when: a broken disk, a failed upgrade or a damaged database loses nothing, and
@@ -59,9 +64,11 @@ no failure passes in silence.*
 | A verified backup on demand, every day and before each migration; the copies are listed in Settings | #345 | done |
 | A long meeting no longer fails for good on one malformed reply; *Try again* does not pay twice | #342 | in `main`; a paid run on the long test sources closes it |
 | A library that does not open says why, and Trama never opens another one in silence; the database is checked when it opens | #368 | done |
-| What stopped half way is picked up: an interrupted recording is transcribed, a failed page is written again, a stale page says so in the brief | to open |  |
-| Paths are stored with `/`, and a library knows which computer wrote it last | to open |  |
-| Restore a backup from the interface | to open |  |
+| What stopped half way is picked up: an interrupted recording is transcribed, a failed page is written again, a stale page says so in the brief | #380 | in `main` |
+| Paths are stored with `/`, and a library knows which computer wrote it last | #379 | in `main` |
+| Restore a backup from the interface, from Settings and when the library is damaged | #404 | in `main` |
+| What is saved stays saved through a power cut, and what is deleted is erased from the file | #398 | in `main` |
+| What Trama knows can be taken out as files: a page as Markdown, the library as a folder | #388 | in `main` |
 
 ### Trama on Windows
 
@@ -77,9 +84,10 @@ the summary and the curation, and Claude reads the library.*
 | "Start over" and the Recycle Bin | #352 | done |
 | Shortcut labels and window chrome that fit the platform | #355 | done |
 | An installer you build yourself (not signed), and build commands that run without bash | #367 | done |
-| The computer kept awake while recording | to open |  |
-| The local API and `trama-mcp` | to open |  |
-| The wording that names the Mac (Keychain, System Settings, Finder), and the native menu | to open |  |
+| The computer kept awake while recording | #378 | in `main` |
+| The local API and `trama-mcp`, on a port of this computer behind two secrets (ADR 0011) | #378 | in `main` |
+| The wording that names the Mac (Keychain, System Settings, Finder), and the native menu | #384 | in `main` |
+| The installer run on a real PC: install, record, transcribe, curate, and Claude reads the library | to open | **the next thing to check**: nothing here was tried in the installed app |
 
 ### Useful every day
 
@@ -92,8 +100,11 @@ its sources, and what the curator got wrong is fixed in two clicks.*
 | A project page that says first what is open, who owes it and what is late | #356 | done |
 | A failure always offers the next action, and the pill is the place for background work | #353 | done |
 | Search answers a question: any word when all words find nothing; summaries searched | #369 | done |
-| What the curator took from this meeting can be opened, closed and corrected from the meeting | to open |  |
-| My open actions across projects, by due date | #377 | in progress |
+| What the curator took from this meeting can be closed and corrected from the meeting | #405 | in `main` |
+| My open actions across projects, by due date | #377 | in `main` |
+| Home says first what needs me: my late actions, the curator's questions, what failed | #387 | in `main` |
+| An item corrected by hand: text, owner, due date, project | #386 | in `main` |
+| Back and Forward, also with the mouse | #397 | in `main` |
 
 ## Next
 
@@ -102,13 +113,14 @@ its sources, and what the curator got wrong is fixed in two clicks.*
 *Useful when: after ten meetings a project page has one item per fact: actions done are
 closed, replaced decisions say so, a person has one page.*
 
-In progress since 8 December 2026:
+In `main` since 8 December 2026, **none of it measured on a real model yet**: a paid run
+on the real test sources is what closes each one.
 
 - Links decide on the link's confidence, with a floor on the item's (#373, with #273).
 - A name the transcription spells differently raises a doubt, not a second person
   (#374). Giving the extraction the people already known comes after, with a paid run.
 - "Check this model" in Settings: a few bundled sources through the real steps, with
-  the result said in plain words (#375).
+  the result said in plain words (#375). Not yet tried on a real provider.
 - Results of runs kept as files a command compares, and a runner that asks as the app
   does (#376). The thresholds are measured again with them.
 
@@ -121,9 +133,8 @@ Then:
 
 - Ask about a project and get an answer with its sources.
 - What changed this week, on one page that can be copied.
-- A meeting or a project as a Markdown file.
 - Documents: PDF, DOCX and text.
-- Edit an item directly: owner, due date, project, text.
+- A summary that fits the kind of meeting (a 1:1, a client call, a project review).
 
 ### One library, two computers
 
@@ -167,3 +178,13 @@ platform. The hand-over itself is not started.
 | "Doubts" in English | "Questions"; Italian stays "Dubbi" |
 | The review after every release and a milestone per patch | Drop both: a review per stage, a milestone per stage |
 | The Wiki | Fold what is not in the repository into `docs/`, then remove the rest |
+| The local API on Windows is a port of `127.0.0.1` behind two secrets, not the named pipe of ADR 0007 | In `main` (#378), with its reasons in ADR 0011: a pipe only the user can open needs `unsafe` code. To confirm or to send back |
+| Does moving an item to a project confirm it, as correcting its text or owner does? | No, as today (#386): a move says nothing about whether the item is right |
+| How many copies taken before a restore are kept | The newest three, apart from the daily ones (#404) |
+| A sync to the disk at every commit on macOS (`fullfsync`) | Not set (#398): only when the log is folded into the database. Stricter means slower on a Mac, and it was not measured there |
+| Telling the other speakers apart (who said what) | Yes: it is what people miss most in this kind of product, and the transcription library already has the models. One more download |
+| The calendar: the meeting's name, who was there, starting the recording | Yes, reading the computer's calendar first |
+| The people already known given to the extraction; one call per meeting instead of parts and a filter; confidence computed from evidence instead of asked to the model | Each needs a paid run on real meetings to be judged: try them in that order |
+| Cheaper pages: they are about 85% of what a meeting costs | Try the small model and a smaller edit of the previous text, measured on the same run |
+| The model's hidden reasoning in the curator's calls | Measure what it costs first, then limit it |
+| Vectors and a chat over the library | Together, after the curator converges |
