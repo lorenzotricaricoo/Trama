@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Renders the app icon from `src-tauri/icons/source/ordito.svg`.
 
-- The bundle icons (`icons/icon.icns`, the PNGs and `icon.ico`) in Lime, through
-  `tauri icon`: Finder, Launchpad, Spotlight and the Dock while Trama is closed.
+- The bundle icons (`icons/icon.icns` and the PNGs) in Lime, through `tauri icon`: Finder,
+  Launchpad, Spotlight and the Dock while Trama is closed.
+- The Windows icon (`icons/icon.ico`): the same drawing seen from the edge of the squircle,
+  because Windows draws icons edge to edge (see `WINDOWS_VIEW`).
 - One Dock icon per accent (`icons/dock/<accent>.png`), which the app shows while it is
   open (see `src-tauri/src/dock_icon.rs`).
 - The same icons with a "DEV" badge for debug builds: the bundle icons in `icons/debug/`
@@ -47,12 +49,20 @@ LIMES = ["#bbea7a", "#85b72e", "#5d7e28"]
 # The Dock draws icons up to 256 pt, 512 px on a Retina display.
 DOCK_SIZE = 512
 
-# Files of the bundle (`bundle.icon` in tauri.conf.json).
-BUNDLE_FILES = ["32x32.png", "128x128.png", "128x128@2x.png", "icon.icns", "icon.ico", "icon.png"]
+# Files of the bundle (`bundle.icon` in tauri.conf.json), but for `icon.ico`.
+BUNDLE_FILES = ["32x32.png", "128x128.png", "128x128@2x.png", "icon.icns", "icon.png"]
 
-# Files of the debug bundle (`bundle.icon` in tauri.debug.conf.json); `icon.ico` is the
-# icon of "Trama Dev" on Windows (`npm run dev:app`).
-DEBUG_FILES = ["32x32.png", "128x128.png", "128x128@2x.png", "icon.icns", "icon.ico"]
+# Files of the debug bundle (`bundle.icon` in tauri.debug.conf.json), but for `icon.ico`,
+# the icon of "Trama Dev" on Windows (`npm run dev:app`).
+DEBUG_FILES = ["32x32.png", "128x128.png", "128x128@2x.png", "icon.icns"]
+
+# The source follows the macOS grid: an 824 px squircle on a 1024 px canvas, so about a
+# tenth of the square is empty on each side. Windows draws icons edge to edge, and with that
+# margin Trama's came out smaller than its neighbours in the taskbar (#410). The `.ico` is
+# the same drawing seen from the squircle's edge, 17 px of the canvas left on each side:
+# the origin and the size of that square, in the units of the source.
+WINDOWS_VIEW = (83, 858)
+SOURCE_VIEW = 'viewBox="0 0 1024 1024"'
 
 # "DEV" in a light pill across the bottom threads, outlined in the frame's graphite so it
 # reads on every accent and at 32 px. Neutral on purpose: red stays for recording, and the
@@ -138,8 +148,27 @@ def badged(svg):
     return svg.replace("</svg>", BADGE + "</svg>")
 
 
+def windows_view(svg):
+    """The drawing seen from the edge of the squircle: what the `.ico` shows."""
+    if svg.count(SOURCE_VIEW) != 1:
+        raise SystemExit(f"The source no longer says {SOURCE_VIEW}: WINDOWS_VIEW needs a look.")
+    origin, size = WINDOWS_VIEW
+    return svg.replace(SOURCE_VIEW, f'viewBox="{origin} {origin} {size} {size}"')
+
+
+def bundle_icons(svg_text, scratch, name):
+    """Every size `tauri icon` makes from a drawing, in a folder of its own."""
+    svg = scratch / f"{name}.svg"
+    svg.write_text(svg_text)
+    master = scratch / f"{name}-1024.png"
+    render(svg, master, 1024)
+    out = scratch / name
+    subprocess.run(["npx", "tauri", "icon", str(master), "-o", str(out)], check=True)
+    return out
+
+
 def render_set(source, scratch, dock_dir, bundle_dir, bundle_files):
-    """The Dock icon of every accent and the bundle icons, from one source."""
+    """The Dock icon of every accent, the bundle icons and the Windows one, from one source."""
     dock_dir.mkdir(parents=True, exist_ok=True)
     bundle_dir.mkdir(parents=True, exist_ok=True)
     for name, (hue, chroma) in ACCENTS.items():
@@ -147,14 +176,11 @@ def render_set(source, scratch, dock_dir, bundle_dir, bundle_files):
         svg.write_text(tinted(source, hue, chroma))
         render(svg, dock_dir / f"{name}.png", DOCK_SIZE)
 
-    svg = scratch / "icon.svg"
-    svg.write_text(source)
-    master = scratch / "icon-1024.png"
-    render(svg, master, 1024)
-    out = scratch / "bundle"
-    subprocess.run(["npx", "tauri", "icon", str(master), "-o", str(out)], check=True)
+    out = bundle_icons(source, scratch, "bundle")
     for name in bundle_files:
         shutil.copyfile(out / name, bundle_dir / name)
+    out = bundle_icons(windows_view(source), scratch, "windows")
+    shutil.copyfile(out / "icon.ico", bundle_dir / "icon.ico")
 
 
 def main():
