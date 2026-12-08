@@ -67,6 +67,7 @@ fakeCore(core, (cmd, args) => {
       return Promise.resolve({
         meetings: core.rows.filter((row) => row.kind === 'meeting').length,
         notes: core.rows.filter((row) => row.kind === 'note').length,
+        documents: core.rows.filter((row) => row.kind === 'document').length,
         withoutProject: core.rows.length,
         trash: core.trash.length,
         trashRetentionDays: core.retentionDays,
@@ -168,6 +169,7 @@ function Harness() {
       <SourcesScreen
         jobs={[]}
         onOpenMeeting={vi.fn()}
+        onOpenDocument={vi.fn()}
         onOpenNote={vi.fn()}
         onNewNote={vi.fn()}
         onTrash={moveToTrash}

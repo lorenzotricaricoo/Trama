@@ -1,5 +1,5 @@
-## Il cestino (issue #115): spostare lì un meeting o una nota, ripristinarlo, eliminarlo
-## definitivamente. $kind è `meeting` o `note`.
+## Il cestino (issue #115): spostare lì un meeting, una nota o un documento, ripristinarlo,
+## eliminarlo definitivamente. $kind è `meeting`, `note` o `document`.
 
 trash-move = Sposta nel cestino
 trash-moved = { $kind ->
@@ -29,6 +29,7 @@ source-menu-open = Apri
 # ⌘K, nella pagina di un meeting o di una nota.
 command-trash-meeting = Sposta questo meeting nel cestino
 command-trash-note = Sposta questa nota nel cestino
+command-trash-document = Sposta questo documento nel cestino
 
 # Il filtro Cestino di Fonti.
 sources-filter-trash = Cestino
@@ -58,6 +59,7 @@ trash-delete-label = Elimina definitivamente “{ $name }”
 trash-delete-title = Eliminare definitivamente “{ $name }”?
 trash-delete-body = { $kind ->
     [meeting] Il meeting, la sua trascrizione e il suo audio vengono eliminati adesso, con ciò che solo lui sosteneva in progetti e persone.
+    [document] Il documento, il suo testo e la copia del suo file vengono eliminati adesso, con ciò che solo lui sosteneva in progetti e persone.
    *[note] La nota e tutte le sue versioni vengono eliminate adesso, con ciò che solo lei sosteneva in progetti e persone.
 } Non si può annullare.
 trash-delete-confirm = Elimina definitivamente

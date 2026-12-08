@@ -357,6 +357,7 @@ pub struct MeetingBrief {
 pub struct SourceCounts {
     pub meetings: u32,
     pub notes: u32,
+    pub documents: u32,
 }
 
 /// A source found by [`crate::storage::Library::search_sources`], with its best hits.

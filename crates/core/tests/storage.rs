@@ -857,7 +857,8 @@ fn list_items_carry_meeting_status_and_length_and_counts() {
         library.source_counts().unwrap(),
         SourceCounts {
             meetings: 1,
-            notes: 1
+            notes: 1,
+            documents: 0
         }
     );
     library.trash(note.id).unwrap();

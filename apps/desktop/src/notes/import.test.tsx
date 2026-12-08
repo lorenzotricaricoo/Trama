@@ -53,7 +53,8 @@ fakeCore(
             body: `---\ntags: [q3]\n---\n# ${name}\n`,
           };
           core.notes.push(note);
-          result.imported.push({ id: note.id, title: note.title, kind: 'note' });
+          const kind = name.endsWith('.docx') ? 'document' : 'note';
+          result.imported.push({ id: note.id, title: note.title, kind });
         }
         return Promise.resolve(result);
       }
@@ -66,6 +67,24 @@ fakeCore(
               occurredAt: new Date(2025, 4, 1).getTime(),
               createdAt: 0,
               updatedAt: 0,
+            })
+          : Promise.reject(new Error('not found'));
+      }
+      case 'get_document': {
+        const document = core.notes.find((n) => n.id === args.id);
+        return document
+          ? Promise.resolve({
+              id: document.id,
+              title: document.title,
+              body: 'Il preventivo arriva venerdì.',
+              occurredAt: 0,
+              importedAt: 0,
+              name: document.title,
+              format: 'docx',
+              fileName: `${document.title}.docx`,
+              fileBytes: 2_048,
+              pageCount: null,
+              hasOriginal: true,
             })
           : Promise.reject(new Error('not found'));
       }
@@ -84,7 +103,12 @@ fakeCore(
         return Promise.resolve({ sources: args.kind === 'meeting' ? [] : rows, next: null });
       }
       case 'source_counts':
-        return Promise.resolve({ meetings: 0, notes: core.notes.length, trashRetentionDays: 30 });
+        return Promise.resolve({
+          meetings: 0,
+          notes: core.notes.length,
+          documents: 0,
+          trashRetentionDays: 30,
+        });
       default:
         return unexpected(cmd);
     }
@@ -237,6 +261,15 @@ describe('Importing Markdown and text files (#57, #433)', () => {
     expect(await screen.findByText('Imported “Piano Q3”.')).toBeInTheDocument();
     // The note happened when its file was last modified.
     expect(await screen.findByText(/May 1, 2025/)).toBeInTheDocument();
+  });
+
+  it('opens a single imported document on its page (#433)', async () => {
+    renderApp();
+    await waitFor(() => expect(webview.handler).toBeDefined());
+    act(() => webview.drag({ type: 'drop', paths: ['/n/Offerta.docx'], position }));
+    await waitFor(() => expect(commands('get_document')[0]?.args.id).toBe('note-1'));
+    expect(commands('get_note')).toHaveLength(0);
+    expect(await screen.findByText('Il preventivo arriva venerdì.')).toBeInTheDocument();
   });
 
   it('⌘O asks for files and imports the ones chosen', async () => {

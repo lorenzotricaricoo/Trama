@@ -19,10 +19,10 @@ use tauri::Wry;
 use tauri_specta::Builder;
 
 use crate::{
-    agent_server, app_locale, ask, background, backlog, backup, command::CommandError, doubts,
-    export, history, home, jobs, knowledge, meetings, menu, model_check, models, notes, onboarding,
-    pages, profile, providers, quit, recording, search, settings, source_knowledge, start_over,
-    summary, trash, tray,
+    agent_server, app_locale, ask, background, backlog, backup, command::CommandError, documents,
+    doubts, export, history, home, jobs, knowledge, meetings, menu, model_check, models, notes,
+    onboarding, pages, profile, providers, quit, recording, search, settings, source_knowledge,
+    start_over, summary, trash, tray,
 };
 
 /// The values of the shell's text fields, as unions for the bindings (the core's are in
@@ -238,6 +238,7 @@ pub(crate) mod unions {
             InvalidProjectFilter = "invalid_project_filter",
             UnsupportedLink = "unsupported_link",
             LinkNotOpened = "link_not_opened",
+            OriginalNotOpened = "original_not_opened",
             ShortcutReserved = "shortcut_reserved",
             ShortcutTaken = "shortcut_taken",
             AlreadyRecording = "already_recording",
@@ -597,6 +598,7 @@ fn every_error_code_is_in_the_union() {
         notes::INVALID_PROJECT_FILTER,
         notes::UNSUPPORTED_LINK,
         notes::LINK_NOT_OPENED,
+        documents::ORIGINAL_NOT_OPENED,
         settings::INVALID_SETTING,
         settings::AUDIO_DELETION_UNCONFIRMED,
         settings::LOCAL_API_FAILED,

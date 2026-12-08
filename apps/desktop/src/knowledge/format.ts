@@ -142,14 +142,18 @@ export function projectLists(
   };
 }
 
-/** What a citation opens, for its tooltip: the minute of a meeting, the passage of a note. */
+/**
+ * What a citation opens, for its tooltip: the minute of a meeting, the passage of a note
+ * or a document.
+ */
 export function citationHint(
   t: Translate,
   sourceName: string,
   source: SourceRow | undefined,
   citation: Citation,
 ): string {
-  if (source?.kind === 'note') return t('cite-opens-passage', { source: sourceName });
+  if (source?.kind === 'note' || source?.kind === 'document')
+    return t('cite-opens-passage', { source: sourceName });
   if (citation.atMs !== null)
     return t('cite-opens-at', { source: sourceName, at: formatClock(citation.atMs) });
   return sourceName;

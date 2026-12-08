@@ -11,6 +11,7 @@ mod backlog;
 mod backup;
 mod command;
 mod dock_icon;
+mod documents;
 mod doubts;
 mod export;
 mod history;
@@ -495,6 +496,8 @@ macro_rules! commands {
             notes::save_note,
             notes::get_note,
             notes::set_note_title,
+            documents::get_document,
+            documents::open_document_original,
             notes::open_link,
             notes::list_sources,
             notes::search_sources,

@@ -14,6 +14,7 @@ import { useChangeNotice } from './knowledge/useChangeNotice';
 import { useProjects } from './knowledge/useProjects';
 import { duration, ease } from './motion';
 import { getMeeting } from './meetings/api';
+import { getDocument } from './documents/api';
 import { getNote } from './notes/api';
 import { Screen, citationOpener, itemOpener, trashFromPage } from './screens/screens';
 import { useSourceFormat } from './screens/sources';
@@ -223,8 +224,8 @@ function Shell({
   };
 
   // Markdown and text files dropped on the window or chosen with ⌘O become notes (#57), Word
-  // files documents (#433). One note opens; several files, or a document (it has no page
-  // of its own yet), show in Sources, which reads its list again on the `knowledge` event.
+  // files documents (#433). One file opens on its page; several show in Sources, which
+  // reads its list again on the `knowledge` event.
   const noteImport = useNoteImport({
     t,
     onImported: (result) => {
@@ -232,7 +233,7 @@ function Shell({
       const [first, ...others] = result.imported;
       if (!first) return;
       bar.close();
-      if (others.length === 0 && first.kind === 'note') nav.navigate('note', first.id);
+      if (others.length === 0) nav.navigate(sourceScreen(first.kind), first.id);
       else nav.navigate('sources');
     },
     onFailed: (error) => notice.show(t('import-failed', { code: errorCode(error) })),
@@ -258,7 +259,13 @@ function Shell({
               meeting.title ||
               t('meeting-untitled', { date: format.date.format(meeting.occurredAt) }),
           }))
-        : getNote(id).then((note) => ({ id, kind, name: note.name ?? t('note-untitled') }));
+        : kind === 'document'
+          ? getDocument(id).then((document) => ({
+              id,
+              kind,
+              name: document.name ?? document.fileName,
+            }))
+          : getNote(id).then((note) => ({ id, kind, name: note.name ?? t('note-untitled') }));
     target.then(trashFromPage(nav, moveToTrash)).catch((error: unknown) => {
       console.error('Cannot read the source to move to the trash', error);
       notice.show(t('trash-failed', { code: errorCode(error), kind }));
@@ -377,12 +384,14 @@ function Shell({
       ? { kind: 'meeting' as const, id: nav.meetingId }
       : nav.screen === 'note' && nav.noteId !== undefined
         ? { kind: 'note' as const, id: nav.noteId }
-        : null;
+        : nav.screen === 'document' && nav.documentId !== undefined
+          ? { kind: 'document' as const, id: nav.documentId }
+          : null;
   if (pageSource) {
     commands.push({
       id: 'trash-source',
       group: 'actions',
-      label: t(pageSource.kind === 'meeting' ? 'command-trash-meeting' : 'command-trash-note'),
+      label: t(`command-trash-${pageSource.kind}`),
       icon: TrashIcon,
       run: () => trashCurrent(pageSource.kind, pageSource.id),
     });
@@ -412,13 +421,15 @@ function Shell({
   const title =
     nav.screen === 'note'
       ? t('note-title')
-      : nav.screen === 'meeting'
-        ? t('meeting-title')
-        : nav.screen === 'project'
-          ? t('project-title')
-          : current
-            ? t(current.label)
-            : '';
+      : nav.screen === 'document'
+        ? t('document-title')
+        : nav.screen === 'meeting'
+          ? t('meeting-title')
+          : nav.screen === 'project'
+            ? t('project-title')
+            : current
+              ? t(current.label)
+              : '';
   // The sidebar lists the confirmed projects that are not archived.
   const pinned = (projects.list ?? []).filter((project) => !project.archived);
 
@@ -511,7 +522,7 @@ function Shell({
           onOpenSource={(source, atMs) =>
             source.kind === 'meeting'
               ? nav.navigate('meeting', source.id, atMs)
-              : nav.navigate('note', source.id)
+              : nav.navigate(sourceScreen(source.kind), source.id)
           }
           onOpenProject={(projectId) => nav.navigate('project', projectId)}
           onOpenPerson={(personId) => nav.navigate('people', personId)}

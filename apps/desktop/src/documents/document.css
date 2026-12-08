@@ -1,0 +1,51 @@
+/* A document (#433): a note's page, with the facts of its file and its text read-only. */
+.doc-facts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--mute);
+  font-size: 12.5px;
+}
+
+.doc-facts > svg {
+  flex: none;
+}
+
+.doc-facts-list {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.doc-read-only {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.doc-text {
+  max-width: 720px;
+  margin: 0 auto;
+  color: var(--ink);
+  font-size: 14.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.doc-mark {
+  border-radius: 3px;
+  background: var(--acc-soft);
+  color: inherit;
+}

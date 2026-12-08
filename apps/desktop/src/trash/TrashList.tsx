@@ -8,14 +8,8 @@ import { useBusyRows } from '../knowledge/useBusyRows';
 import { useSourceFormat } from '../screens/sources';
 import '../settings/settings.css';
 import type { ShowNotice } from '../shell/Notice';
-import {
-  ArrowCounterClockwiseIcon,
-  InfoIcon,
-  NoteIcon,
-  TrashIcon,
-  WarningIcon,
-  WaveformIcon,
-} from '../ui/icons';
+import { ArrowCounterClockwiseIcon, InfoIcon, TrashIcon, WarningIcon } from '../ui/icons';
+import { sourceIcon } from '../ui/sourceIcon';
 import { EmptyState } from '../ui/EmptyState';
 import { deleteSourceForGood, listTrash, restoreSource, type TrashedSource } from './api';
 import './trash.css';
@@ -128,7 +122,7 @@ export function TrashList({
           )}
         >
           {(row) => {
-            const Icon = row.kind === 'meeting' ? WaveformIcon : NoteIcon;
+            const Icon = sourceIcon(row.kind);
             const name = format.name(row);
             const days = daysLeft(row.expiresAt);
             const when = format.when(row.deletedAt);

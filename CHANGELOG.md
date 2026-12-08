@@ -40,7 +40,9 @@ backup: 0.2.7 can no longer open it.
   the window, or choose it with *Import notes…*: Trama reads its text, keeps a copy of the
   file in the library, and the curator reads it as a document someone else wrote. The same
   file twice is imported once; a file protected by a password, damaged or with no text says
-  so.
+  so. A document opens on a page of its own, with its text, the facts of its file and
+  *Open the original*; Sources has a *Documents* filter, and a citation opens the document
+  at its passage. Deleted for good, it takes its copy of the file with it.
 
 - You can choose how much a model reasons before it answers
   ([#415](https://github.com/lorenzotricaricoo/Trama/issues/415)). In *Settings › Providers

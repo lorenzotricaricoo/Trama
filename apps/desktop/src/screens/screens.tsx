@@ -22,20 +22,20 @@ const PeopleScreen = lazy(() => import('../knowledge/PeopleScreen'));
 const ActionsScreen = lazy(() => import('../knowledge/ActionsScreen'));
 const DoubtsScreen = lazy(() => import('../doubts/DoubtsScreen'));
 const AskScreen = lazy(() => import('../ask/AskScreen'));
+const DocumentScreen = lazy(() => import('../documents/DocumentScreen'));
 
-/** Opens a source from a list: a meeting from its start, a note at its top. */
-function openSource(nav: Navigation, source: SourceRow) {
-  if (source.kind === 'meeting') nav.navigate('meeting', source.id);
-  else nav.navigate('note', source.id);
+/** Opens a source from a list: a meeting from its start, a note or a document at its top. */
+function openSource(nav: Navigation, source: Pick<SourceRow, 'id' | 'kind'>) {
+  nav.navigate(sourceScreen(source.kind), source.id);
 }
 
-/** Opens a citation: a meeting at the minute, a note at the passage. */
+/** Opens a citation: a meeting at the minute, a note or a document at the passage. */
 export function citationOpener(nav: Navigation): OpenCitation {
   return (citation, source) => {
     if (source.kind === 'meeting') {
       nav.navigate('meeting', source.id, citation.atMs ?? undefined);
     } else {
-      nav.navigate('note', source.id, {
+      nav.navigate(sourceScreen(source.kind), source.id, {
         quote: citation.quote,
         start: citation.charStart,
         end: citation.charEnd,
@@ -115,6 +115,7 @@ export function Screen({
           jobs={jobs}
           onOpenNote={(noteId) => nav.navigate('note', noteId)}
           onOpenMeeting={(meetingId) => nav.navigate('meeting', meetingId)}
+          onOpenDocument={(documentId) => nav.navigate('document', documentId)}
           onSources={() => nav.navigate('sources')}
           onNewNote={() => nav.navigate('note')}
           onRecord={onRecord}
@@ -147,6 +148,7 @@ export function Screen({
           jobs={jobs}
           onOpenNote={(noteId) => nav.navigate('note', noteId)}
           onOpenMeeting={(meetingId, atMs) => nav.navigate('meeting', meetingId, atMs)}
+          onOpenDocument={(documentId) => nav.navigate('document', documentId)}
           onNewNote={() => nav.navigate('note')}
           projects={projects.list}
           onTrash={onTrash}
@@ -236,6 +238,21 @@ export function Screen({
             passage={nav.notePassage}
             entry={nav.entry}
             onCreated={nav.setNoteId}
+            onNotice={onNotice}
+            jobs={jobs}
+            projects={projects.list ?? []}
+            onOpenProject={(projectId) => nav.navigate('project', projectId)}
+            onOpenPerson={(personId) => nav.navigate('people', personId)}
+            onTrash={fromPage}
+          />
+        </Suspense>
+      );
+    case 'document':
+      return nav.documentId === undefined ? null : (
+        <Suspense fallback={null}>
+          <DocumentScreen
+            documentId={nav.documentId}
+            passage={nav.documentPassage}
             onNotice={onNotice}
             jobs={jobs}
             projects={projects.list ?? []}

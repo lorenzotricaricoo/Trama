@@ -261,7 +261,11 @@ pub async fn save_note(app: AppHandle, id: String, body: String) -> CommandResul
 
 /// Renames a note. An empty title gives the title back to the summary.
 pub fn rename_note(library: &mut Library, id: Id, title: &str) -> CommandResult<Source> {
-    live_note(library, id)?;
+    // A document's title is renamed as a note's (#433); its text is not edited.
+    let source = library.live_source(id)?;
+    if !matches!(source.kind, SourceKind::Note | SourceKind::Document) {
+        return Err(CommandError::new(NOT_FOUND));
+    }
     let title = title_line(title);
     let renamed = if title.is_empty() {
         library.reset_title(id)
@@ -271,7 +275,7 @@ pub fn rename_note(library: &mut Library, id: Id, title: &str) -> CommandResult<
     Ok(renamed?)
 }
 
-/// Sets the title of a note, as typed above its text; returns the title kept.
+/// Sets the title of a note or a document, as typed above its text; returns the title kept.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn set_note_title(app: AppHandle, id: String, title: String) -> CommandResult<String> {

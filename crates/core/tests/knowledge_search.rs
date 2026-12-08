@@ -309,7 +309,8 @@ fn sources_are_listed_and_counted_by_project() {
         library.source_counts_in(ProjectFilter::Without).unwrap(),
         SourceCounts {
             meetings: 0,
-            notes: 1
+            notes: 1,
+            documents: 0
         }
     );
     assert_eq!(

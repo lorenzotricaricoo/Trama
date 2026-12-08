@@ -228,6 +228,7 @@ function showHome({
     onMyActions: vi.fn(),
     onOpenPage: vi.fn(),
     onOpenMeeting: vi.fn(),
+    onOpenDocument: vi.fn(),
     onOpenNote: vi.fn(),
     onSources: vi.fn(),
     onNewNote: vi.fn(),

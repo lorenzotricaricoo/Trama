@@ -343,7 +343,7 @@ impl Library {
         self.source_counts_in(ProjectFilter::Any)
     }
 
-    /// How many meetings and notes are not in the trash and match `project`.
+    /// How many meetings, notes and documents are not in the trash and match `project`.
     pub fn source_counts_in(&self, project: ProjectFilter) -> Result<SourceCounts> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "{LIVE_PROJECTS}
@@ -361,6 +361,9 @@ impl Library {
             match row? {
                 (kind, count) if kind == SourceKind::Meeting.as_str() => counts.meetings = count,
                 (kind, count) if kind == SourceKind::Note.as_str() => counts.notes = count,
+                (kind, count) if kind == SourceKind::Document.as_str() => {
+                    counts.documents = count;
+                }
                 _ => {}
             }
         }

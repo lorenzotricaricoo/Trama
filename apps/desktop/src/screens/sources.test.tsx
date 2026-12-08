@@ -64,6 +64,7 @@ fakeCore(
         return Promise.resolve({
           meetings: rows.filter((row) => row.kind === 'meeting').length,
           notes: rows.filter((row) => row.kind === 'note').length,
+          documents: rows.filter((row) => row.kind === 'document').length,
           withoutProject: core.rows.filter((row) => (row.projectIds ?? []).length === 0).length,
           trashRetentionDays: 30,
         });
@@ -111,6 +112,7 @@ const BUSY = sourceRow(NOW, {
   trashBlocked: 'transcribing',
 });
 const NOTE = sourceRow(NOW, { id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
+const OFFER = sourceRow(NOW, { id: 'd1', kind: 'document', title: 'Supplier offer' });
 
 beforeEach(() => {
   core.calls.length = 0;
@@ -130,17 +132,19 @@ const VEGA = project(NOW, { id: 'vega', name: 'Vega', icon: 'rocket-launch', col
 function showSources(
   jobs: Job[] = [],
   projects: Project[] | null = null,
-  kind?: 'meeting' | 'note',
+  kind?: 'meeting' | 'note' | 'document',
 ) {
   const user = userEvent.setup();
   const onOpenMeeting = vi.fn();
   const onOpenNote = vi.fn();
+  const onOpenDocument = vi.fn();
   render(
     <I18nProvider locale="en">
       <SourcesScreen
         kind={kind}
         jobs={jobs}
         onOpenMeeting={onOpenMeeting}
+        onOpenDocument={onOpenDocument}
         onOpenNote={onOpenNote}
         onNewNote={vi.fn()}
         projects={projects}
@@ -148,7 +152,7 @@ function showSources(
       />
     </I18nProvider>,
   );
-  return { user, onOpenMeeting, onOpenNote };
+  return { user, onOpenMeeting, onOpenNote, onOpenDocument };
 }
 
 describe('Sources', () => {
@@ -174,6 +178,17 @@ describe('Sources', () => {
     );
     await user.dblClick(screen.getByRole('row', { name: 'Ideas for the launch' }));
     expect(onOpenNote).toHaveBeenCalledWith('n1');
+  });
+
+  it('filters the documents, with their count, and opens one on its page (#433)', async () => {
+    core.rows = [SYNC, NOTE, OFFER];
+    const { user, onOpenDocument, onOpenNote } = showSources();
+    await screen.findByRole('grid', { name: 'Sources' });
+    await user.click(screen.getByRole('radio', { name: /^Documents\s*1$/ }));
+    expect(commands('list_sources').at(-1)?.args.kind).toBe('document');
+    await user.dblClick(await screen.findByRole('row', { name: 'Supplier offer' }));
+    expect(onOpenDocument).toHaveBeenCalledWith('d1');
+    expect(onOpenNote).not.toHaveBeenCalled();
   });
 
   it('opens on the meetings from Home’s count of the week’s meetings (#387)', async () => {
@@ -587,6 +602,7 @@ describe('Home', () => {
       <I18nProvider locale="en">
         <HomeScreen
           onOpenMeeting={onOpenMeeting}
+          onOpenDocument={vi.fn()}
           onOpenNote={vi.fn()}
           onSources={onSources}
           onNewNote={onNewNote}

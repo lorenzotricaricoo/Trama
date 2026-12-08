@@ -28,6 +28,7 @@ pub struct TrashedSource {
 pub struct SourceCounts {
     pub meetings: u32,
     pub notes: u32,
+    pub documents: u32,
     /// Sources of every kind that belong to no project.
     pub without_project: u32,
     /// Sources in the trash, of every kind and project.
@@ -60,7 +61,8 @@ pub fn source_counts(library: &Library, project: ProjectFilter) -> Result<Source
     Ok(SourceCounts {
         meetings: counts.meetings,
         notes: counts.notes,
-        without_project: without.meetings + without.notes,
+        documents: counts.documents,
+        without_project: without.meetings + without.notes + without.documents,
         trash: library.trash_count()?,
         trash_retention_days: TRASH_RETENTION_DAYS,
     })

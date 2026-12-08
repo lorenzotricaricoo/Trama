@@ -329,6 +329,7 @@ sources-filter = Show
 sources-filter-all = All
 sources-filter-meetings = Meetings
 sources-filter-notes = Notes
+sources-filter-documents = Documents
 sources-filter-without-project = Without project
 sources-project-filter = Project
 sources-project-any = All projects
@@ -411,6 +412,32 @@ note-link-failed = This link can't be opened.
 note-load-failed-title = This note can’t be opened
 note-load-failed-body = It may have been moved to the trash.
 note-load-failed-error = It could not be read just now.
+
+## A document (#433): the text read from a file someone else wrote, and the file.
+document-title = Document
+document-title-label = Document title
+document-title-failed = The title wasn’t saved ({ $code }).
+document-load-failed-title = This document can’t be opened
+document-load-failed-body = It may have been moved to the trash.
+document-load-failed-error = It could not be read just now.
+# $format: `docx` or `pdf`.
+document-format = { $format ->
+    [pdf] PDF
+   *[docx] Word document
+}
+document-size-kb = { $size } KB
+document-size-mb = { $size } MB
+document-pages = { $count ->
+    [one] 1 page
+   *[other] { $count } pages
+}
+document-open-original = Open the original
+document-original-failed = The original file can’t be opened.
+document-read-only = The text read from the file. It can’t be edited here.
+document-text-label = Text of the document
+# $date: the day the document was imported.
+document-imported = Imported on { $date }
+document-passage-gone = This passage is no longer in the document.
 # The button of a read that failed: reads again.
 read-retry = Try again
 sources-list-label = Sources

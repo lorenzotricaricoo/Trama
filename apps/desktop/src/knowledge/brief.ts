@@ -135,7 +135,7 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
   if (sources.length > 0) {
     lines.push(`## ${t('project-sources')}`, '');
     sources.forEach((source, index) => {
-      const kind = source.kind === 'meeting' ? t('brief-meeting') : t('brief-note');
+      const kind = t(`brief-${source.kind}`);
       lines.push(
         `${index + 1}. ${plainMarkdown(sourceName(source))} — ${kind}, ${day(source.occurredAt)}`,
       );
