@@ -40,7 +40,13 @@ const CLEARED: &[&str] = &[
 /// Cleared but for the user's own rows: the person marked as "me" and their other
 /// names, and the jobs that are not the curator's.
 const PARTLY_CLEARED: &[&str] = &["person", "person_alias", "job"];
+/// Conversations with Trama are the user's: they stay, and a citation of a cleared item
+/// keeps its source and minute.
 const KEPT: &[&str] = &[
+    "conversation",
+    "conversation_citation",
+    "conversation_sentence",
+    "conversation_turn",
     "document",
     "document_page",
     "meeting",
@@ -464,6 +470,33 @@ Pagina due.",
         "I lead the product team",
     )
     .unwrap();
+
+    // A question asked of the project, answered from the meeting and the item.
+    library
+        .start_conversation(
+            Some(project),
+            &NewTurn {
+                question: "When does Atlas ship?".into(),
+                answered: true,
+                sentences: vec![NewTurnSentence {
+                    text: "Atlas ships in March.".into(),
+                    citations: vec![NewTurnCitation {
+                        source_id: meeting.id,
+                        at_ms: Some(120_000),
+                        char_start: None,
+                        char_end: None,
+                        item_id: Some(item),
+                    }],
+                }],
+                items_given: 1,
+                passages_given: 1,
+                provider_id: Some(provider),
+                model_id: Some("mock-model".into()),
+                prompt_version: Some("answer-v1".into()),
+                ..NewTurn::default()
+            },
+        )
+        .unwrap();
 
     library.trash(trashed.id).unwrap();
     library.set_curator_backlog_ready().unwrap();

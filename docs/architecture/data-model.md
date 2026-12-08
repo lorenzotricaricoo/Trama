@@ -1759,3 +1759,25 @@ quotes), the key or the reply reached it, apart from a short allowlist of words 
 uses itself (`curator_job.rs`); the maintenance pass has the same check
 (`tests/maintenance/`). Settings › Data and privacy › Diagnostic logs shows
 the folder, with *Show in Finder*.
+
+## Phase 3: conversations
+
+Conversations with Trama are kept (#432, migration `0018_conversations`). The chat that
+writes them is not built yet; the tables and their rules are.
+
+| Table | What a row is |
+|-------|---------------|
+| `conversation` | A conversation: its scope (`scope_project_id`, NULL for the whole library, set to NULL if the project goes), its title (the first question, at most 120 characters), created and updated |
+| `conversation_turn` | A question and how it was answered: whether the sources answered it, how many sentences were left out for want of a citation, how many items and passages the model was given, the provider, model and prompt version (NULL when nothing was found and no model was asked) |
+| `conversation_sentence` | A sentence of an answer, in order |
+| `conversation_citation` | Where a sentence was said: the source (`ON DELETE CASCADE`), the minute of a meeting or the characters of a note, the item when an item was cited (`ON DELETE SET NULL`) |
+
+- **Not stored**: the passages given to the model (read again from the sources when a
+  citation is opened), the text of the sentences left out (their count only), the reply
+  as the model sent it.
+- **A source deleted for good** takes its citations, and the trigger
+  `conversation_sentence_without_citation` deletes a sentence left without one, in the
+  same transaction: nothing the model wrote from a deleted source stays in the file. The
+  turn keeps its question. A source in the trash keeps its citations.
+- **Deleting a conversation** deletes its turns, sentences and citations for good.
+- **Backups** hold the tables as they hold the rest of the database.

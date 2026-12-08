@@ -1151,16 +1151,23 @@ fn a_library_at_schema_16_gains_documents_and_loses_nothing() {
         })
         .unwrap()
     };
-    // The same rows, two new tables, empty; the phase 1 tables value by value.
+    // The same rows in every table the library had, two new tables, empty; the phase 1
+    // tables value by value. The tables of later migrations are theirs to test.
     let after: Vec<(String, i64)> = row_counts(&library.conn)
         .into_iter()
-        .filter(|(table, _)| !table.starts_with("document"))
+        .filter(|(table, _)| counts.iter().any(|(known, _)| known == table))
         .collect();
     assert_eq!(after, counts);
     assert_eq!(count(&library.conn, "document"), 0);
     assert_eq!(count(&library.conn, "document_page"), 0);
     assert_eq!(dump_like(&library.conn, &dumped), dumped);
-    assert_eq!(schema_around_sources(&library.conn), schema);
+    // The rest of the schema as it was: nothing that was there is gone or changed.
+    let (others, rebuilt) = schema_around_sources(&library.conn);
+    let others: Vec<_> = others
+        .into_iter()
+        .filter(|(name, _)| schema.0.iter().any(|(known, _)| known == name))
+        .collect();
+    assert_eq!((others, rebuilt), schema);
     let broken: i64 = library
         .conn
         .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
@@ -1289,7 +1296,64 @@ fn a_library_at_schema_16_gains_documents_and_loses_nothing() {
     assert_eq!(dump_like(&library.conn, &dumped), dumped);
     let restored: Vec<(String, i64)> = row_counts(&library.conn)
         .into_iter()
-        .filter(|(table, _)| !table.starts_with("document"))
+        .filter(|(table, _)| counts.iter().any(|(known, _)| known == table))
         .collect();
     assert_eq!(restored, counts);
+}
+
+#[test]
+fn a_library_of_schema_17_gets_empty_conversations_tied_to_its_sources() {
+    let mut conn = memory();
+    migrate(&mut conn, &MIGRATIONS[..17]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO source (id, kind, occurred_at, created_at, updated_at)
+         VALUES ('s1', 'meeting', 1, 1, 1), ('s2', 'note', 1, 1, 1);",
+    )
+    .unwrap();
+
+    migrate(&mut conn, MIGRATIONS).unwrap();
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count("conversation"), 0);
+    assert_eq!(count("source"), 2);
+
+    conn.execute_batch(
+        "INSERT INTO conversation (id, title, created_at, updated_at) VALUES ('c1', 'When?', 1, 1);
+         INSERT INTO conversation_turn (id, conversation_id, position, question, answered, created_at)
+         VALUES ('t1', 'c1', 1, 'When?', 1, 1);
+         INSERT INTO conversation_sentence (turn_id, position, text)
+         VALUES ('t1', 1, 'In May.'), ('t1', 2, 'Confirmed.');
+         INSERT INTO conversation_citation (turn_id, sentence_position, position, source_id, at_ms)
+         VALUES ('t1', 1, 1, 's1', 60000), ('t1', 2, 1, 's1', 60000), ('t1', 2, 2, 's2', NULL);",
+    )
+    .unwrap();
+    // A citation must point to a source that exists.
+    assert!(
+        conn.execute(
+            "INSERT INTO conversation_citation (turn_id, sentence_position, position, source_id)
+             VALUES ('t1', 1, 2, 'nowhere')",
+            [],
+        )
+        .is_err()
+    );
+    // A source deleted for good takes its citations, and the sentence it alone supported.
+    conn.execute("DELETE FROM source WHERE id = 's1'", [])
+        .unwrap();
+    assert_eq!(count("conversation_citation"), 1);
+    assert_eq!(count("conversation_sentence"), 1);
+    assert_eq!(count("conversation_turn"), 1);
+    // Deleting the conversation takes everything of it.
+    conn.execute("DELETE FROM conversation WHERE id = 'c1'", [])
+        .unwrap();
+    for table in [
+        "conversation_turn",
+        "conversation_sentence",
+        "conversation_citation",
+    ] {
+        assert_eq!(count(table), 0, "{table}");
+    }
 }
