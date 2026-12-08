@@ -452,8 +452,19 @@ import-dialog-filter = Markdown, text and Word files
 # Shown over the window while files are dragged onto it.
 import-drop-title = Drop to import as notes
 import-drop-body = Each Markdown or text file becomes a note, each Word file a document. Folders work too.
+# $kind: `note` or `document`.
 import-done-one = Imported “{ $title }”.
-import-done = Imported { $count } notes.
+# $list: what arrived, counted (import-count-*); $documents: how many documents.
+import-done = Imported { $list }.
+import-count-notes = { $count ->
+    [one] 1 note
+   *[other] { $count } notes
+}
+import-count-documents = { $count ->
+    [one] 1 document
+   *[other] { $count } documents
+}
+import-count-both = { $notes } and { $documents }
 import-none = No notes imported.
 # A few file names, then how many others: “a.md, b.md and 3 more”.
 import-files-more = { $names } and { $count } more

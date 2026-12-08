@@ -412,7 +412,7 @@ settings-warning-library-exists = This folder already holds a Trama library: it 
 ## Backups (Settings › Data and privacy)
 
 settings-group-backups = Backups
-settings-backups-desc = Copies of the library, kept in a Backups folder in Trama's own folder on this computer, apart from the library. A copy holds your meetings, notes, transcripts, summaries and what the curator knows. It doesn't hold the audio, the provider keys or the settings.
+settings-backups-desc = Copies of the library, kept in a Backups folder in Trama's own folder on this computer, apart from the library. A copy holds your meetings, notes, transcripts, summaries and what the curator knows. It doesn't hold the audio, the files kept of your documents, the provider keys or the settings.
 settings-backups-last = Last copy { $date }
 settings-backups-count = { $count ->
     [one] 1 copy kept
@@ -433,13 +433,13 @@ settings-backups-restore = Restore…
 settings-backups-restore-label = Restore the copy of { $date }…
 settings-restore-confirm-title = Restore the copy of { $date }?
 settings-restore-confirm-body = The library goes back to how it was on { $date }. Meetings, notes and changes you made since then won't be in it any more.
-settings-restore-confirm-kept = Before restoring, Trama keeps the library as it is now as a backup, so you can go back to it. The audio files are not touched.
+settings-restore-confirm-kept = Before restoring, Trama keeps the library as it is now as a backup, so you can go back to it. The audio files and the files of your documents are not touched.
 settings-restore-confirm = Restore
 # A damaged library, in the notice at start ($backup: the newest backup's file name).
 settings-restore-damaged = Restore the newest backup…
 settings-restore-damaged-title = Restore the newest backup?
 settings-restore-damaged-body = The library goes back to how it was in { $backup }. What was added or changed after that copy was made won't be in it.
-settings-restore-damaged-kept = The damaged files are kept as they are, in a folder next to the backups. The audio files are not touched.
+settings-restore-damaged-kept = The damaged files are kept as they are, in a folder next to the backups. The audio files and the files of your documents are not touched.
 # Shown once the window is back on Home ($folder: where the damaged files went).
 settings-restored-notice = The library is back as it was on { $date }. The library as it was before is kept in your backups.
 settings-restored-damaged-notice = The library is back as it was on { $date }. The damaged files are kept in { $folder }.

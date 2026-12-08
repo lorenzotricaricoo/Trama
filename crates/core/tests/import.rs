@@ -412,3 +412,35 @@ fn an_import_queues_the_curation_of_each_note_it_stored() {
     assert_eq!(curated, imported);
     assert_eq!(again.imported.len(), 1);
 }
+
+/// A Word file carries the date it was last saved in its properties: a copy downloaded
+/// today is still dated then (#433).
+#[test]
+fn a_word_file_is_dated_by_its_properties() {
+    use std::io::{Read, Write};
+    let files = TempDir::new().unwrap();
+    // The body of a file built here, and properties saved on 10 March 2024 at 09:00 UTC.
+    let mut body = String::new();
+    zip::ZipArchive::new(std::io::Cursor::new(docx(&["Verbale del consiglio"])))
+        .unwrap()
+        .by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut body)
+        .unwrap();
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("word/document.xml", options).unwrap();
+    zip.write_all(body.as_bytes()).unwrap();
+    zip.start_file("docProps/core.xml", options).unwrap();
+    zip.write_all(
+        br#"<?xml version="1.0" encoding="UTF-8"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dcterms:modified xsi:type="dcterms:W3CDTF">2024-03-10T09:00:00Z</dcterms:modified></cp:coreProperties>"#,
+    )
+    .unwrap();
+    let dated = zip.finish().unwrap().into_inner();
+    let path = write(files.path(), "Verbale.docx", &dated, MAY_2025);
+    let (_dir, _clock, mut library) = library();
+
+    let report = import_into(&mut library, &[path]).unwrap();
+    let source = library.source(report.imported[0].id).unwrap();
+    assert_eq!(source.occurred_at, 1_710_061_200_000);
+}

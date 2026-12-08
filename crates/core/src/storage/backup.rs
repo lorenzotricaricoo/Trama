@@ -36,8 +36,9 @@
 //! on its own; the copy just written is never removed, nor any file that is not a Trama
 //! backup.
 //!
-//! **What a backup holds**: the database only. Not the audio, the provider keys (in the
-//! Keychain), nor the app's configuration (`settings.json`).
+//! **What a backup holds**: the database only. Not the audio, the copies of documents'
+//! files (`documents/`), the provider keys (in the Keychain), nor the app's configuration
+//! (`settings.json`).
 //!
 //! **A folder for each library** (#379): the backups folder the app passes in
 //! ([`OpenOptions::backups`], [`back_up`], [`back_up_daily`]) holds one folder per

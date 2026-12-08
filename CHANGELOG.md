@@ -38,9 +38,10 @@ backup: 0.2.7 can no longer open it.
 - Word documents can be imported
   ([#433](https://github.com/lorenzotricaricoo/Trama/issues/433)). Drop a `.docx` file on
   the window, or choose it with *Import notes…*: Trama reads its text, keeps a copy of the
-  file in the library, and the curator reads it as a document someone else wrote. The same
-  file twice is imported once; a file protected by a password, damaged or with no text says
-  so. A document opens on a page of its own, with its text, the facts of its file and
+  file in the library, and the curator reads it as a document someone else wrote. It is
+  dated when it was last saved, as the file's properties say, not when it was copied. The
+  same file twice is imported once; a file protected by a password, damaged or with no
+  text says so. A document opens on a page of its own, with its text, the facts of its file and
   *Open the original*; Sources has a *Documents* filter, and a citation opens the document
   at its passage. Deleted for good, it takes its copy of the file with it. The export of
   the library holds each document's text, with the copy of its file beside it.

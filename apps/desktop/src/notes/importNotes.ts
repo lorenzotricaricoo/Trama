@@ -51,13 +51,28 @@ function fileList(t: Translate, names: string[]): string {
   return more > 0 ? t('import-files-more', { names: shown, count: more }) : shown;
 }
 
-/** The notice after an import: how many notes arrived and why any file was left out. */
+/** What arrived, counted: “2 notes”, “1 document”, “1 note and 2 documents”. */
+function importedList(t: Translate, result: ImportResult): string {
+  const documents = result.imported.filter((source) => source.kind === 'document').length;
+  const notes = result.imported.length - documents;
+  const counted = {
+    notes: t('import-count-notes', { count: notes }),
+    documents: t('import-count-documents', { count: documents }),
+  };
+  if (notes === 0) return counted.documents;
+  if (documents === 0) return counted.notes;
+  return t('import-count-both', counted);
+}
+
+/** The notice after an import: what arrived and why any file was left out. */
 export function importMessage(t: Translate, result: ImportResult): string {
   const parts: string[] = [];
   const [first, ...others] = result.imported;
+  const documents = result.imported.filter((source) => source.kind === 'document').length;
   if (!first) parts.push(t('import-none'));
-  else if (others.length === 0) parts.push(t('import-done-one', { title: first.title }));
-  else parts.push(t('import-done', { count: result.imported.length }));
+  else if (others.length === 0)
+    parts.push(t('import-done-one', { title: first.title, kind: first.kind }));
+  else parts.push(t('import-done', { list: importedList(t, result), documents }));
   for (const reason of REASONS) {
     const names = result.skipped.filter((file) => file.reason === reason).map((file) => file.name);
     if (names.length === 0) continue;

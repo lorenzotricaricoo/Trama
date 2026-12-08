@@ -412,7 +412,7 @@ settings-warning-library-exists = Questa cartella contiene già una libreria di 
 ## Copie di sicurezza (Impostazioni › Dati e privacy)
 
 settings-group-backups = Copie di sicurezza
-settings-backups-desc = Copie della libreria, tenute in una cartella Backups nella cartella di Trama su questo computer, separata dalla libreria. Una copia contiene riunioni, note, trascrizioni, riassunti e quello che sa il curatore. Non contiene l'audio, le chiavi dei provider né le impostazioni.
+settings-backups-desc = Copie della libreria, tenute in una cartella Backups nella cartella di Trama su questo computer, separata dalla libreria. Una copia contiene riunioni, note, trascrizioni, riassunti e quello che sa il curatore. Non contiene l'audio, i file conservati dei tuoi documenti, le chiavi dei provider né le impostazioni.
 settings-backups-last = Ultima copia { $date }
 settings-backups-count = { $count ->
     [one] 1 copia conservata
@@ -433,13 +433,13 @@ settings-backups-restore = Ripristina…
 settings-backups-restore-label = Ripristina la copia del { $date }…
 settings-restore-confirm-title = Ripristinare la copia del { $date }?
 settings-restore-confirm-body = La libreria torna com'era il { $date }. Le riunioni, le note e le modifiche fatte da allora non ci saranno più.
-settings-restore-confirm-kept = Prima di ripristinare, Trama tiene la libreria com'è ora come copia di sicurezza, così puoi tornarci. I file audio non vengono toccati.
+settings-restore-confirm-kept = Prima di ripristinare, Trama tiene la libreria com'è ora come copia di sicurezza, così puoi tornarci. I file audio e i file dei tuoi documenti non vengono toccati.
 settings-restore-confirm = Ripristina
 # Una libreria danneggiata, nell'avviso all'avvio ($backup: il nome del backup più recente).
 settings-restore-damaged = Ripristina il backup più recente…
 settings-restore-damaged-title = Ripristinare il backup più recente?
 settings-restore-damaged-body = La libreria torna com'era in { $backup }. Ciò che è stato aggiunto o modificato dopo quella copia non ci sarà.
-settings-restore-damaged-kept = I file danneggiati sono conservati così come sono, in una cartella accanto ai backup. I file audio non vengono toccati.
+settings-restore-damaged-kept = I file danneggiati sono conservati così come sono, in una cartella accanto ai backup. I file audio e i file dei tuoi documenti non vengono toccati.
 # Mostrato quando la finestra torna sulla Home ($folder: dove sono andati i file danneggiati).
 settings-restored-notice = La libreria è tornata com'era il { $date }. La libreria com'era prima è conservata tra le copie di sicurezza.
 settings-restored-damaged-notice = La libreria è tornata com'era il { $date }. I file danneggiati sono conservati in { $folder }.

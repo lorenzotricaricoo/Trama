@@ -29,6 +29,12 @@ use super::{DocumentText, Limits, ReadError, Result};
 /// The part that holds the body of the document.
 const BODY: &str = "word/document.xml";
 
+/// The part that holds the document's properties: its author, its dates.
+const CORE: &str = "docProps/core.xml";
+
+/// Most bytes read of [`CORE`]: a few hundred in a real file.
+const MAX_CORE_BYTES: u64 = 64 * 1024;
+
 /// How a file in the old binary Office format starts. A `.docx` that starts like this is
 /// an encrypted one: Word stores a document with a password in that container.
 const OLE_SIGNATURE: &[u8] = &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
@@ -82,6 +88,123 @@ pub fn read_with(bytes: &[u8], limits: Limits) -> Result<DocumentText> {
         return Err(ReadError::NoText);
     }
     Ok(text)
+}
+
+/// When the document was last saved, in milliseconds since 1970 (UTC), as its properties
+/// say (`dcterms:modified`, else `dcterms:created`): a copy of the file, downloaded or
+/// sent, has a new modified time, its properties keep the document's own. `None` when the
+/// file has no such date, or one that can't be right (before 1980, the first date a zip
+/// archive can hold). Reads at most [`MAX_CORE_BYTES`] of the part.
+pub fn written_at(bytes: &[u8]) -> Option<i64> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let core = archive.by_name(CORE).ok()?;
+    if core.encrypted() || core.size() > MAX_CORE_BYTES {
+        return None;
+    }
+    let bounded = Bounded {
+        inner: core,
+        left: MAX_CORE_BYTES,
+        exceeded: false,
+    };
+    let mut reader = Reader::from_reader(BufReader::new(bounded));
+    let (mut modified, mut created) = (None, None);
+    let mut inside: Option<bool> = None;
+    let mut buf = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf).ok()? {
+            Event::Start(element) => {
+                inside = match element.local_name().as_ref() {
+                    "modified" => Some(true),
+                    "created" => Some(false),
+                    _ => None,
+                };
+            }
+            Event::Text(text) => {
+                if let Some(is_modified) = inside {
+                    let at = w3c_date(&text.xml10_content());
+                    if is_modified {
+                        modified = modified.or(at);
+                    } else {
+                        created = created.or(at);
+                    }
+                }
+            }
+            Event::End(_) => inside = None,
+            Event::Eof => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    if reader.get_ref().get_ref().exceeded {
+        return None;
+    }
+    modified.or(created)
+}
+
+/// A date of the W3C profile of ISO 8601 that documents use (`2025-05-01T09:30:00Z`,
+/// `2025-05-01T11:30:00+02:00`, `2025-05-01`), in milliseconds since 1970 (UTC).
+fn w3c_date(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let number = |from: usize, len: usize| -> Option<i64> {
+        let part = text.get(from..from + len)?;
+        part.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| part.parse().ok())?
+    };
+    let (year, month, day) = (number(0, 4)?, number(5, 2)?, number(8, 2)?);
+    if text.get(4..5) != Some("-") || text.get(7..8) != Some("-") {
+        return None;
+    }
+    if year < 1980 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let days = crate::storage::usage::days_from_civil(year, month as u32, day as u32);
+    let mut seconds = days * 86_400;
+    if text.len() > 10 {
+        if text.get(10..11) != Some("T") || text.get(13..14) != Some(":") {
+            return None;
+        }
+        let (hour, minute) = (number(11, 2)?, number(14, 2)?);
+        let mut at = 16;
+        let second = if text.get(16..17) == Some(":") {
+            at = 19;
+            number(17, 2)?
+        } else {
+            0
+        };
+        // A fraction of a second is left out.
+        if text.get(at..at + 1) == Some(".") {
+            at += 1;
+            while text.as_bytes().get(at).is_some_and(u8::is_ascii_digit) {
+                at += 1;
+            }
+        }
+        if hour > 23 || minute > 59 || second > 60 {
+            return None;
+        }
+        seconds += hour * 3_600 + minute * 60 + second;
+        match text.get(at..)? {
+            "Z" | "" => {}
+            zone => {
+                let sign = match zone.get(..1)? {
+                    "+" => 1,
+                    "-" => -1,
+                    _ => return None,
+                };
+                let zone_number = |from: usize| -> Option<i64> {
+                    let part = zone.get(from..from + 2)?;
+                    part.bytes()
+                        .all(|b| b.is_ascii_digit())
+                        .then(|| part.parse().ok())?
+                };
+                if zone.len() != 6 || zone.get(3..4) != Some(":") {
+                    return None;
+                }
+                seconds -= sign * (zone_number(1)? * 3_600 + zone_number(4)? * 60);
+            }
+        }
+    }
+    Some(seconds * 1_000)
 }
 
 /// A reader that ends after `left` bytes, and remembers whether there was more.
@@ -310,6 +433,69 @@ mod tests {
 
     fn para(text: &str) -> String {
         format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")
+    }
+
+    /// A DOCX archive with a body and a `docProps/core.xml` holding `properties`.
+    fn with_properties(properties: &str) -> Vec<u8> {
+        let core = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">{properties}</cp:coreProperties>"#
+        );
+        archive(&[
+            (
+                BODY,
+                format!(
+                    r#"<w:document {NS}><w:body>{}</w:body></w:document>"#,
+                    para("Testo")
+                )
+                .as_bytes(),
+            ),
+            (CORE, core.as_bytes()),
+        ])
+    }
+
+    #[test]
+    fn the_date_comes_from_the_properties_when_they_hold_one() {
+        let created =
+            r#"<dcterms:created xsi:type="dcterms:W3CDTF">2025-04-30T08:00:00Z</dcterms:created>"#;
+        let modified = r#"<dcterms:modified xsi:type="dcterms:W3CDTF">2025-05-01T11:30:00+02:00</dcterms:modified>"#;
+        // 2025-05-01T09:30:00Z.
+        assert_eq!(
+            written_at(&with_properties(&format!("{created}{modified}"))),
+            Some(1_746_091_800_000)
+        );
+        // Without a date of last save, the date it was created.
+        assert_eq!(
+            written_at(&with_properties(created)),
+            Some(1_746_000_000_000)
+        );
+        // No properties, no date, or a date that can't be right: the caller uses the file's.
+        assert_eq!(written_at(&docx(&para("Testo"))), None);
+        assert_eq!(
+            written_at(&with_properties("<dc:title>Offerta</dc:title>")),
+            None
+        );
+        let zero = r#"<dcterms:modified xsi:type="dcterms:W3CDTF">1601-01-01T00:00:00Z</dcterms:modified>"#;
+        assert_eq!(written_at(&with_properties(zero)), None);
+        assert_eq!(written_at(b"not a zip"), None);
+    }
+
+    #[test]
+    fn a_w3c_date_reads_in_its_forms() {
+        assert_eq!(w3c_date("1970-01-01"), None, "before 1980");
+        assert_eq!(w3c_date("2025-05-01"), Some(1_746_057_600_000));
+        assert_eq!(w3c_date("2025-05-01T09:30Z"), Some(1_746_091_800_000));
+        assert_eq!(
+            w3c_date("2025-05-01T09:30:00.123Z"),
+            Some(1_746_091_800_000)
+        );
+        assert_eq!(
+            w3c_date("2025-05-01T04:30:00-05:00"),
+            Some(1_746_091_800_000)
+        );
+        assert_eq!(w3c_date("2025-13-01"), None);
+        assert_eq!(w3c_date("2025-05-01T25:00:00Z"), None);
+        assert_eq!(w3c_date("2025-05-01T09:30:00+0200"), None);
+        assert_eq!(w3c_date("maggio 2025"), None);
     }
 
     #[test]
