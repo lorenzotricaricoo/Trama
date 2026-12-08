@@ -12,23 +12,23 @@ fn a_click_opens_the_panel_and_a_second_click_closes_it() {
     let mut toggle = Toggle::default();
     // Closed: the click opens it.
     toggle.pressed(false, start);
-    assert!(toggle.released(false));
+    assert_eq!(toggle.released(false), Click::Opens);
 
     // Open: the press takes the focus, which hides the panel, before or after the
     // press arrives; either way the release does not open it again.
     let later = start + Duration::from_secs(5);
     toggle.pressed(true, later);
     toggle.blurred(later);
-    assert!(!toggle.released(false));
+    assert_eq!(toggle.released(false), Click::Closes);
 
     toggle.blurred(later);
     toggle.pressed(false, later + Duration::from_millis(20));
-    assert!(!toggle.released(false));
+    assert_eq!(toggle.released(false), Click::Closes);
 
     // And the click after that opens it.
     let again = later + Duration::from_secs(1);
     toggle.pressed(false, again);
-    assert!(toggle.released(false));
+    assert_eq!(toggle.released(false), Click::Opens);
 }
 
 #[test]
@@ -38,11 +38,11 @@ fn a_click_long_after_the_panel_closed_by_itself_opens_it() {
     // A click elsewhere closed it; the click on the icon comes a moment later.
     toggle.blurred(start);
     toggle.pressed(false, start + PRESS_AFTER_BLUR + Duration::from_millis(1));
-    assert!(toggle.released(false));
+    assert_eq!(toggle.released(false), Click::Opens);
     // A release with no press (the press is not always sent) opens it too, and closes
     // a panel that is open.
-    assert!(toggle.released(false));
-    assert!(!toggle.released(true));
+    assert_eq!(toggle.released(false), Click::Opens);
+    assert_eq!(toggle.released(true), Click::Closes);
 }
 
 #[test]
@@ -52,7 +52,38 @@ fn a_long_press_on_the_icon_still_closes_the_panel() {
     toggle.blurred(start);
     toggle.pressed(false, start + Duration::from_millis(10));
     // Released seconds later: the press decided.
-    assert!(!toggle.released(false));
+    assert_eq!(toggle.released(false), Click::Closes);
+}
+
+#[test]
+fn a_double_click_leaves_the_panel_open() {
+    let start = Instant::now();
+    let mut toggle = Toggle::default();
+    // The first click opens the panel.
+    toggle.pressed(false, start);
+    assert_eq!(toggle.released(false), Click::Opens);
+    // The second press takes the focus from the panel, which hides it: its release
+    // shows the panel again.
+    toggle.blurred(start + Duration::from_millis(120));
+    toggle.pressed_again();
+    assert_eq!(toggle.released(false), Click::Opens);
+
+    // When that press left the panel on screen, the release leaves it there.
+    toggle.pressed_again();
+    assert_eq!(toggle.released(true), Click::Keeps);
+
+    // A double click on an open panel closes it with the first click and opens it again
+    // with the second.
+    let later = start + Duration::from_secs(5);
+    toggle.blurred(later);
+    toggle.pressed(false, later + Duration::from_millis(20));
+    assert_eq!(toggle.released(false), Click::Closes);
+    toggle.pressed_again();
+    assert_eq!(toggle.released(false), Click::Opens);
+
+    // The click after a double click is a click like any other: it closes the panel.
+    toggle.pressed(true, later + Duration::from_secs(1));
+    assert_eq!(toggle.released(true), Click::Closes);
 }
 
 fn job(kind: JobKind, running: bool, progress: Option<f32>) -> Processing {

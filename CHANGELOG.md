@@ -254,6 +254,10 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Fixed
 
+- On Windows, a double click on Trama's icon in the notification area leaves the panel
+  open ([#424](https://github.com/lorenzotricaricoo/Trama/issues/424)). It opened the
+  panel and closed it at once, so nothing seemed to happen.
+
 - A model that runs on your computer, or on another one in your network, gets the time it
   needs to answer ([#419](https://github.com/lorenzotricaricoo/Trama/issues/419)): ten
   minutes for each answer instead of two. A long meeting read by a local model could end
