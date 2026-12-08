@@ -423,6 +423,32 @@ settings-backups-reason-manual = Made by you
 settings-backups-rule = Trama makes a copy every day while it's open, never during a recording, and one before an update changes the library. It keeps the last 7 daily copies and the last 3 made before an update.
 settings-backups-failed = Couldn’t read the backups.
 
+## Exporting the library (Settings › Data and privacy › Export, #388)
+
+settings-group-export = Export
+settings-export-desc = A copy of what Trama knows as files you can read without it, in a folder you choose: a Markdown file for each meeting, note, project and person, the knowledge as JSON, and a list of every file with its checksum.
+settings-export-leaves-out = It leaves out the audio, the provider keys and the settings, and nothing in the trash goes in.
+settings-export-now = Export the library…
+settings-export-cancel = Cancel
+settings-export-dialog-title = Choose where to export the library
+settings-export-progress-label = Export of the library
+settings-export-progress = Exporting… { $done } of { $total }
+settings-export-done = Exported to “{ $name }”: { $meetings ->
+    [one] 1 meeting
+   *[other] { $meetings } meetings
+}, { $notes ->
+    [one] 1 note
+   *[other] { $notes } notes
+}, { $projects ->
+    [one] 1 project
+   *[other] { $projects } projects
+}, { $people ->
+    [one] 1 person
+   *[other] { $people } people
+}.
+settings-export-reveal = Show in folder
+settings-export-cancelled = Export cancelled. Nothing was written.
+
 ## Starting over (Settings › Data and privacy › Library)
 
 settings-start-over-reread = Read everything again
@@ -588,6 +614,10 @@ settings-error-library-not-recreated = { $platform ->
 settings-error-backup-running = Trama is already backing up the library. Wait for it to finish, then try again.
 settings-error-backup-damaged = The backup didn't pass its check, so it was deleted. Your earlier backups are as they were. Try again.
 settings-error-backup-failed = Trama couldn't write the backup. Check that the disk has free space, then try again.
+settings-error-export-running = Trama is already exporting the library. Wait for it to finish.
+settings-error-export-failed = Trama couldn't write the export, and left nothing half-written. Check that the disk has free space and that you can write in that folder, then try again.
+settings-error-export-inside-library = Choose a folder outside the library: an export can't go inside it.
+settings-error-export-destination = Trama can't write in that folder. Choose another one.
 settings-error-model-not-enough-space = There isn't enough free space on the disk for the model.
 settings-error-model-network = The download was interrupted. Check the connection and resume it.
 settings-error-model-http-status = The download server refused the request. Try again later.

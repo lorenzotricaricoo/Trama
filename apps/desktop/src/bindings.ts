@@ -119,6 +119,33 @@ export const commands = {
 	 *  be read, `storage` when no library is open.
 	 */
 	listBackups: (options?: InvokeOptions) => __TAURI_INVOKE<BackupPayload[]>("list_backups", undefined, options),
+	/**
+	 *  Asks for a folder, then exports the library into a new folder inside it, telling its
+	 *  progress as [`EXPORT_EVENT`] events. `None` when the panel is cancelled. Refused with
+	 *  `export_running` while another export runs, `export_inside_library` for a folder
+	 *  inside the library; `cancelled` once the user cancels, `export_failed` when a file
+	 *  can't be written. `title` is the panel's, translated by the frontend.
+	 */
+	exportLibrary: (title: string, labels: SpeakerLabels, options?: InvokeOptions) => __TAURI_INVOKE<ExportPayload | null>("export_library", { title, labels }, options),
+	/**  Stops the export of the library at its next step; it removes what it wrote. */
+	cancelExport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_export", undefined, options),
+	/**  Shows the last bundle written in the Finder or the Explorer, selected. */
+	revealExport: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_export", undefined, options),
+	/**
+	 *  Saves a meeting as Markdown where the user chooses: its summary and key points, what
+	 *  the curator took from it, its transcript. `None` when the panel is cancelled, else
+	 *  the file's name. `title` and `filter` are the panel's, translated by the frontend.
+	 */
+	saveMeetingMarkdown: (id: string, labels: SpeakerLabels, title: string, filter: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("save_meeting_markdown", { id, labels, title, filter }, options),
+	/**
+	 *  Saves a note as Markdown where the user chooses: its text and what the curator took
+	 *  from it. As [`save_meeting_markdown`].
+	 */
+	saveNoteMarkdown: (id: string, labels: SpeakerLabels, title: string, filter: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("save_note_markdown", { id, labels, title, filter }, options),
+	/**  Saves a project page as Markdown where the user chooses. As [`save_meeting_markdown`]. */
+	saveProjectMarkdown: (id: string, title: string, filter: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("save_project_markdown", { id, title, filter }, options),
+	/**  Saves a person page as Markdown where the user chooses. As [`save_meeting_markdown`]. */
+	savePersonMarkdown: (id: string, title: string, filter: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("save_person_markdown", { id, title, filter }, options),
 	/**  The settings kept in the library. */
 	librarySettings: (options?: InvokeOptions) => __TAURI_INVOKE<LibrarySettingsPayload>("library_settings", undefined, options),
 	/**
@@ -631,7 +658,7 @@ export type CitationView = {
  *  Never a sentence, a path or a stored value: the detail goes to the diagnostic log.
  *  The TypeScript bindings name every code it can be, as a union (`bindings.rs`).
  */
-export type CommandError = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "model_check_running" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "item_not_found" | "empty_text" | "field_not_for_kind" | "invalid_date" | "project_archived" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
+export type CommandError = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "model_check_running" | "export_running" | "export_failed" | "export_inside_library" | "export_destination" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "item_not_found" | "empty_text" | "field_not_for_kind" | "invalid_date" | "project_archived" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
 
 /**
  *  The items of a list in force, the confident ones apart from the less certain ones
@@ -787,7 +814,32 @@ export type DoubtSubjectView = {
  *  shell's own, and the core's that reach it. The test below checks it against
  *  the constants.
  */
-export type ErrorCode = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "model_check_running" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "item_not_found" | "empty_text" | "field_not_for_kind" | "invalid_date" | "project_archived" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
+export type ErrorCode = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "model_check_running" | "export_running" | "export_failed" | "export_inside_library" | "export_destination" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "item_not_found" | "empty_text" | "field_not_for_kind" | "invalid_date" | "project_archived" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
+
+/**  How many records a bundle holds. */
+export type ExportCountsPayload = {
+	meetings: number,
+	notes: number,
+	projects: number,
+	people: number,
+	items: number,
+	changes: number,
+};
+
+/**  A finished export of the library. */
+export type ExportPayload = {
+	/**  The bundle's folder, to show where it is. */
+	path: string,
+	/**  The folder's name, `Trama export 2027-01-15`. */
+	folderName: string,
+	counts: ExportCountsPayload,
+};
+
+/**  How far the export of the library is: `done` steps of `total`. */
+export type ExportProgressPayload = {
+	done: number,
+	total: number,
+};
 
 /**  Payload of [`RECORDING_FAILED_EVENT`]. */
 export type FailedPayload = {
@@ -1897,6 +1949,16 @@ export type SourceSearchPayload = {
 	 *  they have only some of the words (the interface says so).
 	 */
 	matched: SearchMatched,
+};
+
+/**
+ *  What a transcript calls who spoke, as the meeting page does, translated by the
+ *  frontend. A page with no transcript (a project, a person) needs none.
+ */
+export type SpeakerLabels = {
+	me: string,
+	others: string,
+	note: string,
 };
 
 /**  Why the library can't start over now (`start_over`). */

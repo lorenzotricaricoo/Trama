@@ -41,6 +41,22 @@ beforeEach(() => {
 });
 
 describe('Project page', () => {
+  it('says so when the page could not be saved as Markdown', async () => {
+    const { user, onNotice } = renderProject();
+    await user.click(await screen.findByRole('button', { name: 'More actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Save as Markdown…' }));
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith(
+        'Cannot save the file. Check that you can write in that folder, then try again.',
+      ),
+    );
+    expect(commands('save_project_markdown')[0]?.args).toEqual({
+      id: 'atlas',
+      title: 'Save as Markdown',
+      filter: 'Markdown',
+    });
+  });
+
   it('updates the open project when a curator commit arrives without navigation', async () => {
     renderProject();
     await screen.findByText('Atlas kickoff');

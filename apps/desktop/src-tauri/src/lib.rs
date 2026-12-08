@@ -11,6 +11,7 @@ mod backup;
 mod command;
 mod dock_icon;
 mod doubts;
+mod export;
 mod history;
 mod home;
 mod jobs;
@@ -422,6 +423,13 @@ macro_rules! commands {
             start_over::delete_library,
             backup::backup_now,
             backup::list_backups,
+            export::export_library,
+            export::cancel_export,
+            export::reveal_export,
+            export::save_meeting_markdown,
+            export::save_note_markdown,
+            export::save_project_markdown,
+            export::save_person_markdown,
             settings::library_settings,
             settings::set_library_settings,
             settings::audio_retention_impact,
@@ -578,6 +586,7 @@ pub fn run() {
         .manage(shortcut::GlobalShortcut::default())
         .manage(recording::Recorder::default())
         .manage(menu::ShellMenu::<tauri::Wry>::default())
+        .manage(export::Exporting::default())
         .invoke_handler(commands!(generate_handler))
         .on_menu_event(|app, event| {
             if event.id() == quit::QUIT_MENU_ID {

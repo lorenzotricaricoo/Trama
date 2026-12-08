@@ -6,7 +6,14 @@ import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle
 import { errorCode } from '../recording/errors';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
-import { ArrowsMergeIcon, PencilSimpleIcon, TagIcon, UsersIcon } from '../ui/icons';
+import {
+  ArrowsMergeIcon,
+  FileArrowDownIcon,
+  PencilSimpleIcon,
+  TagIcon,
+  UsersIcon,
+} from '../ui/icons';
+import { useSaveMarkdown } from '../export/useSaveMarkdown';
 import { EmptyState } from '../ui/EmptyState';
 import { ReadFailed } from '../ui/ReadFailed';
 import {
@@ -210,6 +217,7 @@ function PersonDetail({
   // ones (#356) folded under them.
   const actions = splitByConfidence(page?.actions ?? []);
   const folds = useActionFolds(focusItemId, actions.sure, actions.unsure, page?.person.id);
+  const saveMarkdown = useSaveMarkdown('person', onNotice);
 
   if (query.status === 'failed') {
     return (
@@ -346,12 +354,14 @@ function PersonDetail({
             { id: 'rename', icon: PencilSimpleIcon, label: t('person-rename') },
             { id: 'alias', icon: TagIcon, label: t('person-add-alias') },
             { id: 'merge', icon: ArrowsMergeIcon, label: t('person-merge') },
+            { id: 'markdown', icon: FileArrowDownIcon, label: t('save-markdown') },
           ]}
           disabled={person.isMe || others.length === 0 ? ['merge'] : []}
           onMenu={(key) => {
             if (key === 'rename') title.current?.edit();
             if (key === 'alias') setDialog('alias');
             if (key === 'merge') setDialog('merge');
+            if (key === 'markdown') saveMarkdown(person.id);
           }}
         />
       </motion.div>

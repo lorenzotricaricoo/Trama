@@ -31,6 +31,19 @@ const SHOWN: &str = "(e.change_id IS NULL
 
 /// The SQL condition that the item `i` was first said in a version of the source `?1`:
 /// evidence `opened` there, shown.
+/// The same condition as [`opened_in_source`], written as a set of items read from the
+/// source's evidence: SQLite reads it through the evidence's index by version instead of
+/// testing every item, which a library of thousands of meetings notices (#388: about
+/// 100 ms a source with 2,000 meetings, a fraction of a millisecond this way).
+pub(super) fn opened_in_source_ids() -> String {
+    format!(
+        "i.id IN (SELECT e.item_id FROM evidence e
+                  JOIN source_version v ON v.id = e.version_id
+                  WHERE v.source_id = ?1 AND e.role = 'opened' AND e.item_id IS NOT NULL
+                    AND {SHOWN})"
+    )
+}
+
 pub(super) fn opened_in_source() -> String {
     format!(
         "EXISTS (SELECT 1 FROM evidence e

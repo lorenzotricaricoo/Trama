@@ -780,6 +780,63 @@ Search by meaning (vectors with sqlite-vec) arrives with the chat in phase 3
     too, or changes the setting (which asks the same confirmation). Updating the app
     never removes audio on its own.
 
+## Export
+
+What the library holds can be taken out as files that stay readable without Trama
+([#388](https://github.com/lorenzotricaricoo/Trama/issues/388); `trama_core::export`).
+The core reads and writes them; the app only asks where they go, in the system's own save
+or folder panel.
+
+**One page as Markdown** (*Save as Markdown…* on the meeting, note, project and person
+pages): the file says what the page says, read through the same views
+(`source_knowledge`, `project_page`, `person_page`).
+
+- A **meeting**: its title, date, length, projects and people; the summary of its current
+  version with the key points and their times; what the curator took from it (decisions,
+  requirements, actions, open questions, each with its state and its quotes from this
+  meeting, the less certain ones apart); then the transcript, each line with its time and
+  who spoke ("Me", "Others", as the app labels them), and the notes typed while recording.
+- A **note**: its text as the user wrote it, and what the curator took from it.
+- A **project page**: the overview with numbered citations, the items in force by list
+  (the less certain ones apart, as on the page), the people, and the numbered sources the
+  citations point to. A **person page**: their overview, their actions, where they are
+  mentioned, the sources.
+
+The headings are in the interface language (`locales/<locale>/export.ftl`), dates are
+`YYYY-MM-DD` in the computer's time zone, lines end with `\n`, and the same library gives
+the same file. Text written by a model (titles, summaries, items, quotes) is written so
+that a link, an image or HTML in it stays text. File names are ASCII in lowercase, a
+meeting's or note's prefixed by its day (`2027-01-15-atlas-kickoff.md`); a name Windows
+reserves (`con`, `lpt1`, …) or one already given in the folder gets a short suffix from
+the record's id.
+
+**The whole library** (*Export the library…* in Settings › Data and privacy) is a folder,
+`Trama export <date>`, never written into when it exists (the new one is
+`Trama export <date> (2)`), and refused inside the library folder:
+
+| Path | What it holds |
+| --- | --- |
+| `meetings/*.md`, `notes/*.md` | One file per source not in the trash, as above, linking to the project and person files. |
+| `projects/*.md`, `people/*.md` | One file per project (archived ones included) and per person not removed nor merged. |
+| `data/sources.json` | Each source: id, kind, title, times, status and length, its projects and people, its file, the summary with its key points, the transcript (speaker, start, end, text) or the note's text. |
+| `data/items.json` | Each item not removed nor merged: its fields, whether it is confident, and its evidence (source id, role, quote, the time in a meeting or the characters in a note). |
+| `data/projects.json`, `data/people.json` | Each project and person in the bundle, with their overview's statements and the sources they cite. |
+| `data/changes.json` | The history: each change (undos and redos included) with its fields before and after, unless a source in the trash caused it or what it changed is not in the bundle. |
+| `manifest.json` | `formatVersion` (now `1`), when, the app and schema versions, the language of the Markdown, the counts, and every other file with its size and SHA-256. |
+
+It leaves out the **audio**, the **provider keys** and the **settings**, the sources in
+the **trash** with what comes only from them (their quotes, the changes they caused), and
+removed or merged records, as the pages do. `formatVersion` changes when a field is
+renamed or removed, not when one is added.
+
+The export is written into a hidden folder beside the destination and renamed once the
+manifest is written: one that fails or is cancelled removes it and leaves nothing. It
+does not hold the library for the whole export: it reads it in steps, each under the
+library's lock for one record (a meeting, a project, a person) or one page of 500
+changes, so recording and the jobs go on between them. The files are therefore not one
+snapshot of the library: what changes while an export runs may be in some files and not
+in others.
+
 ## Schema changes
 
 The schema is created and changed by **migrations**: numbered SQL scripts embedded in

@@ -423,6 +423,32 @@ settings-backups-reason-manual = Fatta da te
 settings-backups-rule = Trama fa una copia ogni giorno mentre è aperta, mai durante una registrazione, e una prima che un aggiornamento cambi la libreria. Tiene le ultime 7 copie giornaliere e le ultime 3 fatte prima di un aggiornamento.
 settings-backups-failed = Non riesco a leggere le copie di sicurezza.
 
+## Esportare la libreria (Impostazioni › Dati e privacy › Esportazione, #388)
+
+settings-group-export = Esportazione
+settings-export-desc = Una copia di quello che sa Trama in file che puoi leggere anche senza Trama, nella cartella che scegli: un file Markdown per ogni meeting, nota, progetto e persona, la conoscenza in JSON e l'elenco di tutti i file con il loro checksum.
+settings-export-leaves-out = Non contiene l'audio, le chiavi dei provider né le impostazioni, e non c'entra niente di quello che è nel cestino.
+settings-export-now = Esporta la libreria…
+settings-export-cancel = Annulla
+settings-export-dialog-title = Scegli dove esportare la libreria
+settings-export-progress-label = Esportazione della libreria
+settings-export-progress = Esportazione… { $done } di { $total }
+settings-export-done = Esportata in «{ $name }»: { $meetings ->
+    [one] 1 meeting
+   *[other] { $meetings } meeting
+}, { $notes ->
+    [one] 1 nota
+   *[other] { $notes } note
+}, { $projects ->
+    [one] 1 progetto
+   *[other] { $projects } progetti
+}, { $people ->
+    [one] 1 persona
+   *[other] { $people } persone
+}.
+settings-export-reveal = Mostra nella cartella
+settings-export-cancelled = Esportazione annullata. Non è stato scritto niente.
+
 ## Ricominciare (Impostazioni › Dati e privacy › Libreria)
 
 settings-start-over-reread = Rileggere tutto
@@ -564,6 +590,10 @@ settings-error-library-not-recreated = La libreria è nel Cestino, ma non è sta
 settings-error-backup-running = Trama sta già facendo il backup della libreria. Aspetta che finisca, poi riprova.
 settings-error-backup-damaged = Il backup non ha superato il controllo, quindi è stato cancellato. I backup precedenti sono rimasti com'erano. Riprova.
 settings-error-backup-failed = Trama non è riuscita a scrivere il backup. Controlla che sul disco ci sia spazio libero, poi riprova.
+settings-error-export-running = Trama sta già esportando la libreria. Aspetta che finisca.
+settings-error-export-failed = Trama non è riuscita a scrivere l'esportazione e non ha lasciato niente a metà. Controlla che sul disco ci sia spazio libero e che tu possa scrivere in quella cartella, poi riprova.
+settings-error-export-inside-library = Scegli una cartella fuori dalla libreria: un'esportazione non può stare al suo interno.
+settings-error-export-destination = Trama non può scrivere in quella cartella. Scegline un'altra.
 settings-error-model-not-enough-space = Non c'è abbastanza spazio libero sul disco per il modello.
 settings-error-model-network = Il download si è interrotto. Controlla la connessione e riprendilo.
 settings-error-model-http-status = Il server del download ha rifiutato la richiesta. Riprova più tardi.

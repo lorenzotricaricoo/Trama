@@ -188,6 +188,21 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Every change, undos and redos included, in the order they were made: at most
+    /// `limit` after the one at `after` (a position this returns with each change, `None`
+    /// to start). What the export of the library (#388) reads in steps, so that it never
+    /// holds the library for the whole history.
+    pub fn changes_after(&self, after: Option<i64>, limit: u32) -> Result<Vec<(i64, Change)>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT rowid, {CHANGE_COLUMNS} FROM change WHERE rowid > ?1
+             ORDER BY rowid LIMIT ?2"
+        ))?;
+        let rows = stmt.query_map(params![after.unwrap_or(0), limit], |row| {
+            Ok((row.get(0)?, change_row_at(row, 1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The quotes a change added, in order: where the curator read what it changed.
     pub fn change_evidence(&self, change_id: Id) -> Result<Vec<Evidence>> {
         let mut stmt = self.conn.prepare_cached(&format!(

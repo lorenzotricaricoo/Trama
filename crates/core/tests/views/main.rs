@@ -7,6 +7,7 @@
 
 mod edge_cases;
 mod empty_library;
+mod export;
 mod main_library;
 
 #[path = "../common/mod.rs"]

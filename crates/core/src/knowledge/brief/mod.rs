@@ -171,7 +171,7 @@ pub(crate) fn overview_statements(
 
 /// The citations of `citations` the brief gives: one per source, the first said, and only
 /// those whose source is in the brief's list.
-fn cite(numbers: &HashMap<&str, u32>, citations: &[CitationView]) -> Vec<BriefCitation> {
+pub(crate) fn cite(numbers: &HashMap<&str, u32>, citations: &[CitationView]) -> Vec<BriefCitation> {
     let mut seen: HashSet<&str> = HashSet::new();
     citations
         .iter()
