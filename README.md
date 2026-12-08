@@ -63,8 +63,16 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 - **Search everything**: full-text search across transcripts, summaries, notes, projects,
   people and items; a result opens the meeting at the minute something was said. ⌘K
   searches too.
+- **Ask** (since 0.2.8): a question about your meetings, notes and documents, answered
+  in short sentences, each with the numbered sources it was said in; a number opens the
+  meeting at the minute, or the note or document at the passage. What the model wrote
+  without a source is left out, and the answer says how much. Conversations are kept.
 - **Notes in Markdown**, saved as you type; import existing `.md` and `.txt` files by
   dropping them on the window.
+- **Documents** (since 0.2.8): drop a Word file or a PDF on the window and it becomes a
+  document the curator reads like a meeting or a note. Trama keeps a copy of the file and
+  opens it, a citation says the page of a PDF, and on Windows the scanned pages of a PDF
+  are read by the system's text recognition.
 - **Claude can read it** (since 0.2.7, a first version): with a switch in Settings, Claude
   Code, Claude Desktop or another MCP client reads a project's brief, searches your
   sources and reads a meeting or a person's page while Trama is open. It only reads, on
