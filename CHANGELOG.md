@@ -98,6 +98,7 @@ release ([releasing](docs/development/releasing.md)).
   note, project and person, the knowledge as JSON, and a manifest with every file's
   checksum. It leaves out the audio, the provider keys, the settings and the trash, and
   an export that fails or is cancelled leaves nothing behind.
+
 - You can restore a backup from Trama
   ([#404](https://github.com/lorenzotricaricoo/Trama/issues/404)). In **Settings › Data
   and privacy › Backups**, each copy has *Restore…*: Trama says from when the copy is, that
@@ -147,6 +148,7 @@ release ([releasing](docs/development/releasing.md)).
   deleted. Trama also notes which computer opened the library last, by an identifier made
   on that computer, never its name; nothing shows it yet. **This version upgrades the
   library**: an older Trama cannot open it afterwards.
+
 - On Windows, Trama no longer speaks of the Mac
   ([#384](https://github.com/lorenzotricaricoo/Trama/issues/384)). The messages that named
   the Mac, the Keychain, System Settings, the Finder, the Trash, the menu bar or ⌘Q now say
@@ -165,6 +167,7 @@ release ([releasing](docs/development/releasing.md)).
   is missing offers *Download the model*; each opens Settings on the right section, and
   *Try again* sits beside it. A source the curator could not read can now be tried again.
   The technical code moves to a quiet line under the message.
+
 - What Trama saves stays saved through a power cut
   ([#398](https://github.com/lorenzotricaricoo/Trama/issues/398)): each change is on the
   disk before Trama goes on, where until now the last ones could be lost if the computer
@@ -224,6 +227,7 @@ release ([releasing](docs/development/releasing.md)).
   which action it closes, it records nothing, as before. Every such change is in the
   item's history, names the meeting it came from, and can be undone; an action you open
   again stays open. Not yet measured on real meetings with a paid model.
+
 - Work that stopped half way is picked up, and a failure is still explained after a
   restart ([#380](https://github.com/lorenzotricaricoo/Trama/issues/380)):
   - a meeting whose recording was cut short because Trama or the computer stopped is
