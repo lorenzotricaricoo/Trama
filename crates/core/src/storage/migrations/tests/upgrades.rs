@@ -1020,3 +1020,276 @@ fn models_from_before_keep_their_settings_and_ask_for_no_reasoning() {
     assert!(set(&"x".repeat(33)).is_err(), "nor is a long text");
     assert_eq!(set(&"x".repeat(32)).unwrap(), 1);
 }
+
+/// The schema before the migration that adds documents (0017_documents), found by its text
+/// so that it holds if the migration is renumbered.
+fn before_documents() -> usize {
+    MIGRATIONS
+        .iter()
+        .position(|script| script.contains("Documents (#433)"))
+        .unwrap()
+}
+
+/// Knowledge in every table the phase 1 data leaves empty, as a library at schema 16 has
+/// it: a project with its page, people, an item with its evidence (in a note and in a
+/// meeting), the curation that found it, its change, doubt and reply.
+const KNOWLEDGE_DATA: &str = "
+    INSERT INTO project (id, name, description, icon, color, created_at, updated_at)
+    VALUES ('01900000-0000-7000-8000-0000000000e1', 'Atlas', 'Il nuovo magazzino', 'cube', 'pc1', 1, 1);
+    INSERT INTO project_alias (project_id, alias) VALUES ('01900000-0000-7000-8000-0000000000e1', 'ATL');
+    INSERT INTO person (id, name, is_me, created_at, updated_at)
+    VALUES ('01900000-0000-7000-8000-0000000000e2', '', 1, 1, 1),
+           ('01900000-0000-7000-8000-0000000000e3', 'Marta Neri', 0, 1, 1);
+    INSERT INTO person_alias (person_id, alias) VALUES ('01900000-0000-7000-8000-0000000000e3', 'Marti');
+    INSERT INTO assignment (id, source_id, project_id, confidence, created_at, updated_at)
+    VALUES ('01900000-0000-7000-8000-0000000000e4', '01900000-0000-7000-8000-000000000002', '01900000-0000-7000-8000-0000000000e1', 0.8, 1, 1);
+    INSERT INTO item (id, kind, text, project_id, state, owner_id, due_on, created_at, updated_at)
+    VALUES ('01900000-0000-7000-8000-0000000000e5', 'action', 'Marta manda il preventivo', '01900000-0000-7000-8000-0000000000e1', 'open', '01900000-0000-7000-8000-0000000000e3', '2026-12-20', 1, 1);
+    INSERT INTO curation (id, version_id, job_id, model, prompt_version, state, started_at, finished_at)
+    VALUES ('01900000-0000-7000-8000-0000000000e6', '01900000-0000-7000-8000-000000000007', '01900000-0000-7000-8000-000000000013', 'qwen', 'curator-v4', 'done', 34, 35);
+    INSERT INTO curation_reply (curation_id, key, reply, cut_at, created_at)
+    VALUES ('01900000-0000-7000-8000-0000000000e6', 'extraction:0', '{}', NULL, 35);
+    INSERT INTO doubt (id, kind, curation_id, question, evidence, state, answer, created_at, answered_at)
+    VALUES ('01900000-0000-7000-8000-0000000000e7', 'new_project', '01900000-0000-7000-8000-0000000000e6', '{}', '[]', 'answered', '{}', 35, 36);
+    INSERT INTO change (id, at, actor, operation, target_kind, target_id, before, after, curation_id, confidence, doubt_id, state, fingerprint, source_id, model)
+    VALUES ('01900000-0000-7000-8000-0000000000e8', 35, 'curator', 'create', 'item', '01900000-0000-7000-8000-0000000000e5', NULL, '{}', '01900000-0000-7000-8000-0000000000e6', 0.9, '01900000-0000-7000-8000-0000000000e7', 'applied', 'f1', '01900000-0000-7000-8000-000000000002', 'qwen');
+    INSERT INTO evidence (id, item_id, change_id, role, version_id, char_start, char_end, quote, created_at)
+    VALUES ('01900000-0000-7000-8000-0000000000e9', '01900000-0000-7000-8000-0000000000e5', '01900000-0000-7000-8000-0000000000e8', 'opened', '01900000-0000-7000-8000-000000000007', 0, 8, 'Una nota', 35);
+    INSERT INTO evidence (id, person_id, role, version_id, segment_id, recording_note_id, quote, created_at)
+    VALUES ('01900000-0000-7000-8000-0000000000ea', '01900000-0000-7000-8000-0000000000e3', 'mentioned', '01900000-0000-7000-8000-000000000006', 1, '01900000-0000-7000-8000-000000000009', 'Approviamo', 35);
+    INSERT INTO curator_note (id, target_kind, target_id, text, created_at, updated_at)
+    VALUES ('01900000-0000-7000-8000-0000000000eb', 'project', '01900000-0000-7000-8000-0000000000e1', 'Atlas è il magazzino', 36, 36);
+    INSERT INTO page (id, subject_kind, subject_id, stale_since, created_at)
+    VALUES ('01900000-0000-7000-8000-0000000000ec', 'project', '01900000-0000-7000-8000-0000000000e1', NULL, 37);
+    INSERT INTO page_version (id, page_id, number, body, language, model, prompt_version, created_at, sections)
+    VALUES ('01900000-0000-7000-8000-0000000000ed', '01900000-0000-7000-8000-0000000000ec', 1, '## Panoramica', 'it', 'qwen', 'page-v1', 37, '{}');
+    INSERT INTO page_citation (id, page_version_id, item_id, evidence_id)
+    VALUES ('01900000-0000-7000-8000-0000000000ee', '01900000-0000-7000-8000-0000000000ed', NULL, '01900000-0000-7000-8000-0000000000e9');
+    INSERT INTO maintenance_check (subject, basis, model, confidence, checked_at)
+    VALUES ('same_person a b', 'h', 'qwen', 0.7, 38);
+";
+
+/// Every table and its number of rows; settings apart, since opening a library adds its
+/// own (they are compared row by row in [`dump`]).
+fn row_counts(conn: &Connection) -> Vec<(String, i64)> {
+    tables(conn)
+        .into_iter()
+        .filter(|table| !table.starts_with("sqlite_") && table != "setting")
+        .map(|table| {
+            let count = conn
+                .query_row(&format!("SELECT COUNT(*) FROM \"{table}\""), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            (table, count)
+        })
+        .collect()
+}
+
+/// The schema of everything but the two rebuilt tables and what is on them (`others`),
+/// and the type and name of what is on them (`rebuilt`).
+fn schema_around_sources(conn: &Connection) -> (Vec<(String, Option<String>)>, Vec<String>) {
+    let read = |sql: &str| -> Vec<(String, Option<String>)> {
+        let mut stmt = conn.prepare(sql).unwrap();
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    let others = read(
+        "SELECT name, sql FROM sqlite_schema
+         WHERE tbl_name NOT IN ('source', 'source_version', 'document', 'document_page')
+         ORDER BY name",
+    );
+    let rebuilt = read(
+        "SELECT type || ' ' || name, NULL FROM sqlite_schema
+         WHERE tbl_name IN ('source', 'source_version') ORDER BY name",
+    )
+    .into_iter()
+    .map(|(name, _)| name)
+    .collect();
+    (others, rebuilt)
+}
+
+/// Migration 0017 rebuilds `source` and `source_version` (#433). On a library with every
+/// table filled, nothing is lost or changed: the same rows, the rest of the schema as it
+/// was, every index and trigger of the two tables written again and working (sealed
+/// versions, search, purging), no broken foreign key, and the copy taken before it
+/// restores the library as it was.
+#[test]
+fn a_library_at_schema_16_gains_documents_and_loses_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let backups = tempfile::tempdir().unwrap();
+    let before_version = before_documents();
+    let (counts, dumped, schema) = {
+        let mut conn =
+            Connection::open(dir.path().join(super::super::super::DATABASE_FILE)).unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&mut conn, &MIGRATIONS[..5]).unwrap();
+        conn.execute_batch(PHASE_1_DATA).unwrap();
+        migrate(&mut conn, &MIGRATIONS[..before_version]).unwrap();
+        conn.execute_batch(KNOWLEDGE_DATA).unwrap();
+        let counts = row_counts(&conn);
+        let empty: Vec<&str> = counts
+            .iter()
+            .filter(|(table, count)| *count == 0 && !table.contains("search_"))
+            .map(|(table, _)| table.as_str())
+            .collect();
+        assert!(empty.is_empty(), "tables left empty: {empty:?}");
+        (counts, dump(&conn), schema_around_sources(&conn))
+    };
+
+    let mut library = super::super::super::Library::open_with(
+        dir.path(),
+        super::super::super::OpenOptions::new().backups(backups.path()),
+    )
+    .unwrap();
+    assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
+    let count = |conn: &Connection, table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    // The same rows, two new tables, empty; the phase 1 tables value by value.
+    let after: Vec<(String, i64)> = row_counts(&library.conn)
+        .into_iter()
+        .filter(|(table, _)| !table.starts_with("document"))
+        .collect();
+    assert_eq!(after, counts);
+    assert_eq!(count(&library.conn, "document"), 0);
+    assert_eq!(count(&library.conn, "document_page"), 0);
+    assert_eq!(dump_like(&library.conn, &dumped), dumped);
+    assert_eq!(schema_around_sources(&library.conn), schema);
+    let broken: i64 = library
+        .conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(broken, 0);
+    let integrity: String = library
+        .conn
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(integrity, "ok");
+    let legacy: bool = library
+        .conn
+        .pragma_query_value(None, "legacy_alter_table", |row| row.get(0))
+        .unwrap();
+    assert!(!legacy, "the migration turns the legacy rename off again");
+
+    // Sealed versions still refuse a change; the open one still takes it.
+    let edit = |id: &str| {
+        library.conn.execute(
+            "UPDATE source_version SET body = 'cambiata' WHERE id = ?1",
+            [id],
+        )
+    };
+    assert!(edit("01900000-0000-7000-8000-000000000007").is_err());
+    // The search index answers as before, and follows a change of the open version.
+    let note_hits = |conn: &Connection, word: &str| -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM text_search WHERE text_search MATCH ?1 AND kind = 'note'",
+            [word],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(note_hits(&library.conn, "budget"), 1);
+    assert_eq!(note_hits(&library.conn, "aperta"), 1);
+    assert_eq!(edit("01900000-0000-7000-8000-000000000008").unwrap(), 1);
+    assert_eq!(note_hits(&library.conn, "aperta"), 0);
+    assert_eq!(note_hits(&library.conn, "cambiata"), 1);
+    // The new kind and origin are accepted, a document's text is searched, and its
+    // version holds text, never an engine.
+    library
+        .conn
+        .execute_batch(
+            "INSERT INTO source (id, kind, title, occurred_at, created_at, updated_at)
+             VALUES ('d1', 'document', 'Offerta', 1, 1, 1);
+             INSERT INTO source_version (id, source_id, number, origin, body, created_at, edited_at, sealed_at)
+             VALUES ('d1v1', 'd1', 1, 'file', 'Il preventivo del magazzino', 1, 1, 1);
+             INSERT INTO document (source_id, format, file_name, file_bytes, sha256, original_path, imported_at)
+             VALUES ('d1', 'docx', 'Offerta.docx', 1234, printf('%064d', 0), 'documents/d1/Offerta.docx', 1);
+             INSERT INTO document_page (version_id, page, char_start) VALUES ('d1v1', 1, 0);",
+        )
+        .unwrap();
+    assert_eq!(note_hits(&library.conn, "preventivo"), 1);
+    assert!(
+        library
+            .conn
+            .execute(
+                "INSERT INTO source_version (id, source_id, number, origin, engine, body, created_at, edited_at)
+                 VALUES ('d1v2', 'd1', 2, 'file', 'x', NULL, 1, 1)",
+                [],
+            )
+            .is_err()
+    );
+    assert!(
+        library
+            .conn
+            .execute(
+                "UPDATE document SET original_path = 'documents\\d1\\Offerta.docx'",
+                [],
+            )
+            .is_err(),
+        "paths are stored with /"
+    );
+    // Purging a source still removes its jobs, versions and what hangs on them.
+    library
+        .conn
+        .execute(
+            "DELETE FROM source WHERE id IN ('01900000-0000-7000-8000-000000000001', 'd1')",
+            [],
+        )
+        .unwrap();
+    for table in ["job", "source_version", "meeting"] {
+        let left: i64 = library
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT COUNT(*) FROM {table}
+                     WHERE {} = '01900000-0000-7000-8000-000000000001'",
+                    if table == "job" {
+                        "target_id"
+                    } else {
+                        "source_id"
+                    }
+                ),
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0, "{table}");
+    }
+    assert_eq!(count(&library.conn, "document"), 0);
+    assert_eq!(count(&library.conn, "document_page"), 0);
+
+    // The copy taken before the migration is the library at schema 16, and restores it.
+    let folder = super::super::super::backup::library_backups_dir(
+        backups.path(),
+        library.library_id().unwrap(),
+    );
+    let taken = super::super::super::backup::list_backups(&folder).unwrap();
+    assert_eq!(taken.len(), 1);
+    assert_eq!(
+        taken[0].reason,
+        super::super::super::BackupReason::BeforeMigration
+    );
+    assert_eq!(taken[0].schema_version as usize, before_version);
+    let name = taken[0]
+        .path
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    library.restore_backup(backups.path(), &name).unwrap();
+    assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(dump_like(&library.conn, &dumped), dumped);
+    let restored: Vec<(String, i64)> = row_counts(&library.conn)
+        .into_iter()
+        .filter(|(table, _)| !table.starts_with("document"))
+        .collect();
+    assert_eq!(restored, counts);
+}

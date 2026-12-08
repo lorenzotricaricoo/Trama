@@ -7,7 +7,7 @@ import type { SourceRow } from '../notes/api';
 import type { Step } from '../onboarding/steps';
 import type { ItemPlace } from '../knowledge/api';
 import type { ItemHit } from '../search/api';
-import type { Navigation, ScreenId } from '../shell/navigation';
+import { type Navigation, type ScreenId, sourceScreen } from '../shell/navigation';
 import type { ShowNotice } from '../shell/Notice';
 import { SettingsScreen } from '../settings/SettingsScreen';
 import type { MoveToTrash, TrashTarget } from '../trash/useTrash';
@@ -72,7 +72,7 @@ function placeOpener(nav: Navigation, openCitation: OpenCitation) {
  */
 export function trashFromPage(nav: Navigation, moveToTrash: MoveToTrash) {
   return (target: TrashTarget) => {
-    const reopen = () => nav.navigate(target.kind, target.id);
+    const reopen = () => nav.navigate(sourceScreen(target.kind), target.id);
     void moveToTrash(target, { onRestored: reopen }).then((moved) => {
       if (!moved) return;
       if (nav.canGoBack) nav.back();

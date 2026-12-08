@@ -80,7 +80,7 @@ pub mod unions {
     }
     crate::ts_union! {
         /// What a source is.
-        pub SourceKind { Meeting = "meeting", Note = "note" }
+        pub SourceKind { Meeting = "meeting", Note = "note", Document = "document" }
     }
     crate::ts_union! {
         /// Where a meeting is in its life (its stored status).

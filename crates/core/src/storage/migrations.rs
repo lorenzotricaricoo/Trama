@@ -26,6 +26,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0014_summary_search.sql"),
     include_str!("migrations/0015_portable_paths.sql"),
     include_str!("migrations/0016_model_reasoning.sql"),
+    include_str!("migrations/0017_documents.sql"),
 ];
 
 /// Schema version written by this build.
@@ -38,7 +39,20 @@ pub(crate) fn schema_version(conn: &Connection) -> Result<u32> {
 
 /// Brings the database up to date with `migrations`. Refuses a database written by a
 /// newer schema, and fails without changes if a migration leaves broken foreign keys.
+///
+/// Foreign keys are off while the scripts run, whatever the connection had, and checked
+/// after each one: a migration that rebuilds a table drops the old one, and with them on
+/// that drop would run every ON DELETE CASCADE of the tables pointing to it (0017 rebuilds
+/// `source`, which nearly every table points to). The connection gets its setting back.
 pub(crate) fn migrate(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
+    let enforced: bool = conn.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+    conn.pragma_update(None, "foreign_keys", false)?;
+    let migrated = migrate_unchecked(conn, migrations);
+    conn.pragma_update(None, "foreign_keys", enforced)?;
+    migrated
+}
+
+fn migrate_unchecked(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
     let supported = migrations.len() as u32;
     let found = schema_version(conn)?;
     if found > supported {

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useState } from 'react';
+import type { SourceKind } from '../bindings';
 import {
   CheckCircleIcon,
   FoldersIcon,
@@ -76,6 +77,15 @@ interface SettingsPlace {
 
 /** Whose actions the Actions screen shows: the user's or everyone's. */
 export type ActionsWhose = 'mine' | 'everyone';
+
+/**
+ * The screen that shows a source of this kind. A document has no page of its own yet
+ * (#433): none can be in the library until Word files are imported, and its text is read
+ * as a note's until then.
+ */
+export function sourceScreen(kind: SourceKind): ScreenId {
+  return kind === 'meeting' ? 'meeting' : 'note';
+}
 
 /** The actions to open the Actions screen on: Home's count is of everyone's (#377). */
 interface ActionsPlace {
