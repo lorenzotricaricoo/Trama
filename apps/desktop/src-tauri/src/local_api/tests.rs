@@ -566,7 +566,10 @@ fn a_connection_without_the_token_gets_nothing() {
         serde_json::from_str(&fs::read_to_string(dir.path().join(API_FILE)).unwrap()).unwrap();
     let token = written["token"].as_str().unwrap().to_owned();
     let proof = written["proof"].as_str().unwrap().to_owned();
-    let wrong = format!("{}0", &token[..63]);
+    // Another last character, whatever the token's is: with a fixed one, the "wrong"
+    // token was the real one for one token in sixteen.
+    let last = if token.ends_with('0') { '1' } else { '0' };
+    let wrong = format!("{}{last}", &token[..63]);
 
     let refused = |first: &[u8]| {
         let mut stream = TcpStream::connect(address).unwrap();
