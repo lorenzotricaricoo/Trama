@@ -1509,3 +1509,117 @@ fn report() {
         );
     }
 }
+
+// --- What a question to Trama is answered from (#432) ---
+
+/// What [`trama_core::answer::fit`] gives the model for `question`, with the room of a
+/// large model (the cap decides): the expected items given, and the expected sources a
+/// passage or a given item points to.
+struct Context {
+    items: f64,
+    sources: f64,
+    /// The answer is there: an expected item, or a passage of an expected source.
+    reachable: bool,
+    tokens: u32,
+}
+
+fn context(world: &World, question: &Question) -> Context {
+    use trama_core::answer::{self, Scope};
+    let asked = answer::Question {
+        text: question.text.clone(),
+        scope: Scope::Everything,
+        earlier: Vec::new(),
+    };
+    let gathered = answer::gather(&world.library, &asked).unwrap();
+    let fitted = answer::fit(&asked, &gathered, u32::MAX);
+    let items: Vec<&answer::GivenItem> = gathered
+        .items
+        .iter()
+        .filter(|item| item.place.is_some())
+        .take(fitted.items as usize)
+        .collect();
+    let passages = &gathered.passages[..fitted.passages as usize];
+    let given_items: HashSet<String> = items.iter().map(|item| item.id.clone()).collect();
+    let given_sources: HashSet<String> = passages
+        .iter()
+        .map(|passage| passage.place.source_id.clone())
+        .chain(
+            items
+                .iter()
+                .filter_map(|item| item.place.as_ref().map(|place| place.source_id.clone())),
+        )
+        .collect();
+    let share = |found: usize, wanted: usize| {
+        if wanted == 0 {
+            1.0
+        } else {
+            found as f64 / wanted as f64
+        }
+    };
+    let items_found = question
+        .items
+        .iter()
+        .filter(|name| given_items.contains(&world.item_ids[*name].to_string()))
+        .count();
+    let sources_found = question
+        .sources
+        .iter()
+        .filter(|name| given_sources.contains(&world.source_ids[*name].to_string()))
+        .count();
+    Context {
+        items: share(items_found, question.items.len()),
+        sources: share(sources_found, question.sources.len()),
+        reachable: items_found > 0 || sources_found > 0,
+        tokens: trama_core::providers::estimate_tokens(&fitted.message),
+    }
+}
+
+#[test]
+fn every_context_of_a_question_fits_its_cap() {
+    let world = build(true);
+    for question in questions() {
+        let context = context(&world, &question);
+        assert!(
+            context.tokens <= trama_core::answer::MAX_CONTEXT_TOKENS,
+            "{}: {} tokens",
+            question.id,
+            context.tokens
+        );
+    }
+}
+
+#[test]
+#[ignore = "prints what a question to Trama is answered from: run it with --nocapture"]
+fn report_answer_context() {
+    let world = build(true);
+    let questions = questions();
+    let mut kinds: Vec<&str> = questions.iter().map(|q| q.kind.as_str()).collect();
+    kinds.sort_unstable();
+    kinds.dedup();
+    println!(
+        "| kind | questions | items given | sources given | answer reachable | tokens (mean) |"
+    );
+    println!("|---|---|---|---|---|---|");
+    let row = |label: &str, selected: Vec<&Question>| {
+        let contexts: Vec<Context> = selected.iter().map(|q| context(&world, q)).collect();
+        let reachable = contexts.iter().filter(|c| c.reachable).count();
+        println!(
+            "| {label} | {} | {} | {} | {reachable} of {} | {:.0} |",
+            contexts.len(),
+            percent(mean(contexts.iter().map(|c| c.items))),
+            percent(mean(contexts.iter().map(|c| c.sources))),
+            contexts.len(),
+            mean(contexts.iter().map(|c| f64::from(c.tokens))).unwrap_or(0.0),
+        );
+    };
+    for kind in &kinds {
+        row(kind, questions.iter().filter(|q| q.kind == *kind).collect());
+    }
+    row(
+        "all with an answer",
+        questions
+            .iter()
+            .filter(|q| q.kind != "unanswerable")
+            .collect(),
+    );
+}

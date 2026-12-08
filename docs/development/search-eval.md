@@ -325,3 +325,32 @@ Wording of items and summaries by a real model, a library of real size with a su
 every meeting, the reading of the first results by a person or a model (the measure is the
 position of the expected results, not whether the answer is read right), and how often a
 user types a question rather than a few words.
+
+## What a question to Trama is answered from (#432)
+
+The same questions, through what the answer gives the model (`trama_core::answer`): the
+items and the widened passages of the search, fitted to the cap of 6,000 tokens. *Items
+given* is the share of the expected items among them; *sources given*, the share of the
+expected sources a passage or a given item points to; *answer reachable*, the questions
+with at least one of either. No model is called: this is the ceiling of an answer, not
+its quality.
+
+```sh
+cargo test -p trama-core --test search_eval -- context --include-ignored --nocapture
+```
+
+| kind | questions | items given | sources given | answer reachable | tokens (mean) |
+|---|---|---|---|---|---|
+| change_over_time | 7 | 79% | 93% | 7 of 7 | 3936 |
+| decision | 4 | 100% | 100% | 4 of 4 | 4037 |
+| fact | 5 | 100% | 100% | 5 of 5 | 3692 |
+| open_question | 4 | 88% | 100% | 4 of 4 | 2190 |
+| owner | 5 | 100% | 100% | 5 of 5 | 4108 |
+| paraphrase | 5 | 30% | 80% | 4 of 5 | 3889 |
+| person | 3 | 50% | 100% | 3 of 3 | 3986 |
+| summary | 4 | 100% | 100% | 4 of 4 | 3779 |
+| **all with an answer** | **37** | **81%** | **96%** | **36 of 37** | **3729** |
+
+The 6 unanswerable questions get a context too (about 3,700 tokens): telling them apart
+is the model's work, and it is measured only with a run on a real model. Paraphrases are
+the misses, as above: they are where vectors would be tried first.
