@@ -8,6 +8,7 @@ committed (``results/``) and read in a diff."""
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 FORMAT = 1
@@ -93,13 +94,18 @@ def _call_numbers(calls, id_key) -> dict:
                 continue
             d["calls"] += 1
             d["failed"] += 0 if c.get("ok") else 1
-            for k in ("tokens_in", "tokens_out", "cost_usd"):
+            for k in ("tokens_in", "tokens_out"):
                 if isinstance(c.get(k), (int, float)):
                     d[k] = d.get(k, 0) + c[k]
+            if isinstance(c.get("cost_usd"), (int, float)):
+                d.setdefault("_costs", []).append(c["cost_usd"])
     for steps in out.values():
         for d in steps.values():
-            if "cost_usd" in d:
-                d["cost_usd"] = round(d["cost_usd"], 6)
+            # The calls run in threads, so they are kept in a different order at each run:
+            # an exact sum (`fsum`) is the same whatever the order, a running one is not,
+            # and two identical runs would differ in the last digit.
+            if "_costs" in d:
+                d["cost_usd"] = round(math.fsum(d.pop("_costs")), 6)
     return out
 
 
