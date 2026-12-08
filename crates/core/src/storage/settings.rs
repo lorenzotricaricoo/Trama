@@ -42,6 +42,12 @@ pub mod setting_key {
     /// relative to the library), retried until they are gone
     /// ([`super::Library::delete_pending_audio`]).
     pub const TRASH_PENDING_AUDIO: &str = "trash.pending_audio";
+    /// The library's identifier (a UUID), made once ([`super::Library::library_id`]):
+    /// its backups live in a folder named after it.
+    pub const LIBRARY_ID: &str = "library.id";
+    /// The computer that opened the library for work last, as JSON
+    /// ([`super::Library::last_opener`]).
+    pub const LAST_OPENER: &str = "library.last_opener";
 }
 
 text_enum! {

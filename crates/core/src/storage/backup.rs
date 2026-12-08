@@ -35,6 +35,15 @@
 //!
 //! **What a backup holds**: the database only. Not the audio, the provider keys (in the
 //! Keychain), nor the app's configuration (`settings.json`).
+//!
+//! **A folder for each library** (#379): the backups folder the app passes in
+//! ([`OpenOptions::backups`], [`back_up`], [`back_up_daily`]) holds one folder per
+//! library, named after its identifier ([`Library::library_id`],
+//! [`library_backups_dir`]): `Backups/<library id>/trama-backup-….db`. Listing, the daily
+//! decision and retention each look at one library's folder, so the copies of two
+//! libraries never count against each other. The copies written before #379, flat in the
+//! backups folder, are moved into their library's folder by [`adopt_flat_backups`], or
+//! into [`LEGACY_DIR`], which retention never touches, when their library can't be known.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -43,8 +52,8 @@ use rusqlite::{Connection, OpenFlags};
 
 use super::usage::{civil_from_days, days_from_civil};
 use super::{
-    BUSY_TIMEOUT, DATABASE_FILE, Library, Result, SourceBusy, StorageError, Timestamp, migrations,
-    names,
+    BUSY_TIMEOUT, DATABASE_FILE, Id, Library, Result, SourceBusy, StorageError, Timestamp,
+    migrations, names, portable,
 };
 use crate::jobs::{SharedLibrary, lock};
 use crate::storage::DAY_MS;
@@ -72,6 +81,15 @@ pub struct Backup {
     pub reason: BackupReason,
     /// Size of the file, in bytes.
     pub size: u64,
+}
+
+/// Folder in the backups folder for the copies written before #379 whose library can't
+/// be known ([`adopt_flat_backups`]): nothing lists, counts or removes them there.
+pub const LEGACY_DIR: &str = "legacy";
+
+/// The folder of the backups of the library `library_id` in the backups folder `root`.
+pub fn library_backups_dir(root: &Path, library_id: Id) -> PathBuf {
+    root.join(library_id.to_string())
 }
 
 /// Daily and asked-for copies kept by [`backups_to_remove`].
@@ -284,6 +302,7 @@ impl Drop for RunningBackup {
 #[derive(Debug)]
 pub struct BackupSource {
     database: PathBuf,
+    library_id: Id,
     schema_version: u32,
     taken_at: Timestamp,
     reason: BackupReason,
@@ -309,6 +328,7 @@ impl Library {
         let running = self.backup_gate.enter()?;
         Ok(BackupSource {
             database: self.root.join(DATABASE_FILE),
+            library_id: self.library_id()?,
             schema_version: self.schema_version()?,
             taken_at: self.now(),
             reason,
@@ -318,21 +338,28 @@ impl Library {
 }
 
 impl BackupSource {
-    /// Writes the backup into `dir`, creating it if needed, through a read-only
-    /// connection of its own (see the module documentation), and returns it. The old
-    /// backups are not pruned here ([`prune_backups`]).
-    pub fn write(self, dir: &Path) -> Result<Backup> {
-        self.write_checked(dir, None)
+    /// Writes the backup into the library's folder in the backups folder `root`
+    /// ([`library_backups_dir`]), creating it if needed, through a read-only connection of
+    /// its own (see the module documentation), and returns it. The old backups are not
+    /// pruned here ([`prune_backups`]).
+    pub fn write(self, root: &Path) -> Result<Backup> {
+        self.write_checked(root, None)
+    }
+
+    /// The folder of the library's backups in the backups folder `root`.
+    pub fn dir(&self, root: &Path) -> PathBuf {
+        library_backups_dir(root, self.library_id)
     }
 
     /// Test support, not used by the app: as [`BackupSource::write`], with `damage`
     /// called on the copy before it is checked, to see a copy that fails the check.
     #[doc(hidden)]
-    pub fn write_damaged(self, dir: &Path, damage: &dyn Fn(&Path)) -> Result<Backup> {
-        self.write_checked(dir, Some(damage))
+    pub fn write_damaged(self, root: &Path, damage: &dyn Fn(&Path)) -> Result<Backup> {
+        self.write_checked(root, Some(damage))
     }
 
-    fn write_checked(self, dir: &Path, damage: Option<&dyn Fn(&Path)>) -> Result<Backup> {
+    fn write_checked(self, root: &Path, damage: Option<&dyn Fn(&Path)>) -> Result<Backup> {
+        let dir = self.dir(root);
         let conn = Connection::open_with_flags(
             &self.database,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -341,7 +368,7 @@ impl BackupSource {
         names::register(&conn)?;
         let backup = write_verified(
             &conn,
-            dir,
+            &dir,
             self.reason,
             self.taken_at,
             self.schema_version,
@@ -352,51 +379,154 @@ impl BackupSource {
     }
 }
 
-/// Takes a backup of `library` into `dir` and prunes the old ones: the library is locked
-/// only to prepare it ([`Library::prepare_backup`], whose refusals it returns).
-pub fn back_up(library: &SharedLibrary, dir: &Path, reason: BackupReason) -> Result<Backup> {
+/// Takes a backup of `library` into its folder in the backups folder `root` and prunes
+/// its old ones: the library is locked only to prepare it ([`Library::prepare_backup`],
+/// whose refusals it returns).
+pub fn back_up(library: &SharedLibrary, root: &Path, reason: BackupReason) -> Result<Backup> {
     let source = lock(library).prepare_backup(reason)?;
-    let backup = source.write(dir)?;
-    prune_after(dir, &backup);
+    let dir = source.dir(root);
+    let backup = source.write(root)?;
+    prune_after(&dir, &backup);
     Ok(backup)
 }
 
-/// The daily backup: taken into `dir` when [`daily_backup_due`], and not while a meeting
-/// records. Returns the backup taken, `None` when none was due or a meeting records.
-pub fn back_up_daily(library: &SharedLibrary, dir: &Path) -> Result<Option<Backup>> {
-    let now = lock(library).now();
-    if !daily_backup_due(&list_backups(dir)?, now) {
+/// The daily backup: taken into the library's folder in the backups folder `root` when
+/// [`daily_backup_due`] by that library's copies, and not while a meeting records.
+/// Returns the backup taken, `None` when none was due or a meeting records.
+pub fn back_up_daily(library: &SharedLibrary, root: &Path) -> Result<Option<Backup>> {
+    let (now, id) = {
+        let library = lock(library);
+        (library.now(), library.library_id()?)
+    };
+    if !daily_backup_due(&list_backups(&library_backups_dir(root, id))?, now) {
         return Ok(None);
     }
-    match back_up(library, dir, BackupReason::Daily) {
+    match back_up(library, root, BackupReason::Daily) {
         Ok(backup) => Ok(Some(backup)),
         Err(StorageError::LibraryBusy(SourceBusy::Recording)) => Ok(None),
         Err(err) => Err(err),
     }
 }
 
-/// When a library at an older schema is opened, a backup before the first migration runs:
-/// none for a new library (version 0) nor for one already up to date, or newer (which
-/// the migrations refuse). When it fails, [`StorageError::MigrationBackupFailed`], and the
-/// caller does not migrate.
+/// When a library at an older schema is opened, a backup before the first migration runs,
+/// into the library's folder in the backups folder `root`: none for a new library
+/// (version 0) nor for one already up to date, or newer (which the migrations refuse).
+/// When it fails, [`StorageError::MigrationBackupFailed`], and the caller does not
+/// migrate.
+///
+/// A library from before #379 has no identifier yet: it is given one here, before the
+/// copy is taken (one row in the `setting` table, which every schema has and older builds
+/// ignore), so the copy lands in the folder of its own library and carries the
+/// identifier itself. The migrations that follow keep it.
 pub(super) fn back_up_before_migration(
     conn: &Connection,
-    dir: &Path,
+    root: &Path,
     now: Timestamp,
 ) -> Result<()> {
     let found = migrations::schema_version(conn)?;
     if found == 0 || found >= migrations::SCHEMA_VERSION {
         return Ok(());
     }
-    let backup = write_verified(conn, dir, BackupReason::BeforeMigration, now, found, None)
+    let dir = portable::ensure_library_id(conn)
+        .map(|id| library_backups_dir(root, id))
+        .map_err(|err| StorageError::MigrationBackupFailed(Box::new(err)))?;
+    let backup = write_verified(conn, &dir, BackupReason::BeforeMigration, now, found, None)
         .map_err(|err| StorageError::MigrationBackupFailed(Box::new(err)))?;
     crate::diagnostic!(
         "INFO",
         "backed up the library before upgrading it from schema {found} to {}",
         migrations::SCHEMA_VERSION
     );
-    prune_after(dir, &backup);
+    prune_after(&dir, &backup);
     Ok(())
+}
+
+/// Where [`adopt_flat_backups`] moves a flat copy whose library can't be known (a copy of
+/// a schema before #379, which holds no identifier).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnknownCopies {
+    /// Into the folder of the library being opened: the app has only ever had this one
+    /// (the default library, no other location chosen nor forced).
+    ThisLibrary,
+    /// Into [`LEGACY_DIR`]: they may be another library's.
+    Legacy,
+}
+
+/// What [`adopt_flat_backups`] moved, counted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Adopted {
+    /// Into the folder of the library being opened.
+    pub this_library: usize,
+    /// Into the folder of another library, named by the copy itself.
+    pub other_libraries: usize,
+    /// Into [`LEGACY_DIR`].
+    pub legacy: usize,
+    /// Left where they were: a copy of the same name is already in the folder they would
+    /// go to, or the move failed (logged). Tried again at the next start.
+    pub left: usize,
+}
+
+/// Moves the backups written flat in the backups folder `root` before #379 into the
+/// folder of the library each belongs to: the identifier the copy holds, when it holds
+/// one; otherwise `unknown` decides, for the library `library_id` being opened. Only
+/// files whose names are those of a backup move; nothing else in `root` is touched (a
+/// copy cut short, `.partial`, stays where it is), and nothing is ever deleted. A move is
+/// a rename inside `root`: safe to repeat, and a copy whose name is already taken where
+/// it would go stays where it is. Each copy is opened read-only to read its identifier.
+pub fn adopt_flat_backups(root: &Path, library_id: Id, unknown: UnknownCopies) -> Result<Adopted> {
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Adopted::default()),
+        Err(err) => return Err(err.into()),
+    };
+    let mut adopted = Adopted::default();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let is_backup = name.to_str().and_then(parse_backup_file_name).is_some();
+        if !is_backup || !entry.file_type()?.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        let (dir, count) = match portable::read_library_id(&path) {
+            Some(id) if id == library_id => {
+                (library_backups_dir(root, id), &mut adopted.this_library)
+            }
+            Some(id) => (library_backups_dir(root, id), &mut adopted.other_libraries),
+            None => match unknown {
+                UnknownCopies::ThisLibrary => (
+                    library_backups_dir(root, library_id),
+                    &mut adopted.this_library,
+                ),
+                UnknownCopies::Legacy => (root.join(LEGACY_DIR), &mut adopted.legacy),
+            },
+        };
+        let target = dir.join(&name);
+        if target.exists() {
+            adopted.left += 1;
+            continue;
+        }
+        match std::fs::create_dir_all(&dir).and_then(|()| std::fs::rename(&path, &target)) {
+            Ok(()) => *count += 1,
+            Err(err) => {
+                crate::diagnostic!("WARN", "cannot move an old backup: io:{:?}", err.kind());
+                adopted.left += 1;
+            }
+        }
+    }
+    if adopted != Adopted::default() {
+        sync_dir(root);
+        crate::diagnostic!(
+            "INFO",
+            "moved the backups of the shared folder: {} to this library's folder, {} to other \
+             libraries' folders, {} to the legacy folder; {} left in place",
+            adopted.this_library,
+            adopted.other_libraries,
+            adopted.legacy,
+            adopted.left
+        );
+    }
+    Ok(adopted)
 }
 
 /// Prunes after a backup; a failure is logged: the backup itself was written.

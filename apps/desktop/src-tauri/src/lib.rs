@@ -48,7 +48,7 @@ use trama_core::curator::{Curate, Maintain};
 use trama_core::i18n::{Catalog, Localizer, system_locales};
 use trama_core::jobs::{DeleteAudio, JobHandler, Runner, Transcribe};
 use trama_core::providers::{ClientConfig, Keychain};
-use trama_core::storage::{Library, OpenFailure, OpenOptions, StorageError};
+use trama_core::storage::{Id, Library, OpenFailure, OpenOptions, Opener, StorageError};
 use trama_core::summary::Summarize;
 use trama_core::transcription::SherpaLoader;
 
@@ -144,7 +144,15 @@ fn load_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(settings::Set
     let data_dir = app.path().app_data_dir()?;
     let path = data_dir.join(CONFIG_FILE);
     let existed = path.exists();
-    let loaded = AppConfig::load(&path);
+    let mut loaded = AppConfig::load(&path);
+    // This computer's identifier (#379), made once and saved at once; never while the
+    // file can't be overwritten (a new one is then made at each start).
+    if loaded.config.ensure_computer_id().1
+        && !loaded.save_blocked
+        && loaded.config.save(&path).is_err()
+    {
+        trama_core::diagnostic!("WARN", "cannot save application settings");
+    }
     let notices = loaded
         .notice
         .map(|code| settings::StartupNotice::new(code, Some(&path)))
@@ -182,8 +190,7 @@ struct LibraryOpening<T> {
 /// For any other reason (another Trama holds it, a newer Trama wrote it, it is damaged,
 /// its backup before an upgrade failed) no other library is opened: the user has to act
 /// on that library, and new meetings recorded meanwhile in another one would be scattered
-/// across two libraries, and their daily backups would push the last good ones of the
-/// chosen library out of the shared backups folder. Without a library nothing records.
+/// across two libraries. Without a library nothing records.
 ///
 /// Never fails: without any library the app still starts, and the notice says why, with
 /// `backups` (the backups folder) where the reason needs it.
@@ -307,16 +314,26 @@ fn page_language<R: Runtime>(app: AppHandle<R>) -> trama_core::curator::pages::j
 }
 
 /// Opens the library and starts the job runner with the handlers available so far.
+/// `computer_id` is recorded as the library's last opener; `sole_library` says whether
+/// `library_dir` is the only library this app data folder has used (see
+/// `backup::adopt`).
 fn start_core<R: Runtime>(
     app: &AppHandle<R>,
     library_dir: &Path,
+    computer_id: Id,
+    sole_library: bool,
 ) -> Result<jobs::Core, Box<dyn std::error::Error>> {
     // A library at an older schema is backed up before it is migrated; when that fails,
     // it is not migrated, and not opened.
-    let options = OpenOptions::new().backups(backup::backups_dir(app)?);
+    let backups = backup::backups_dir(app)?;
+    let options = OpenOptions::new().backups(&backups).opener(Opener::new(
+        computer_id,
+        app.package_info().version.to_string(),
+    ));
     let mut library = Library::open_with(library_dir, options).inspect_err(|err| {
         trama_core::diagnostic!("WARN", "cannot open the library: {}", err.code());
     })?;
+    backup::adopt(&backups, &library, sole_library);
     jobs::observe_knowledge(&mut library, app.clone())?;
     // The meeting page plays the tracks through the asset protocol, from this library only.
     app.asset_protocol_scope()
@@ -588,12 +605,22 @@ pub fn run() {
             dock_icon::show(app.handle(), &settings.config().accent);
             // A library chosen with TRAMA_LIBRARY is never swapped for the real one.
             let backups = backup::backups_dir(app.handle()).ok();
+            let computer_id = settings.config().ensure_computer_id().0;
+            // The default library, with no other location chosen nor forced: the backups
+            // whose library is unknown can only be its own.
+            let only_default =
+                !settings.library_overridden && settings.config().library_dir.is_none();
+            let default_library = settings.default_library.clone();
             let opening = open_with_fallback(
                 &settings.open_library,
                 &settings.default_library,
                 !settings.library_overridden,
                 backups.as_deref(),
-                |dir| start_core(app.handle(), dir).map_err(|err| open_failure(err.as_ref())),
+                |dir| {
+                    let sole_library = only_default && dir == default_library;
+                    start_core(app.handle(), dir, computer_id, sole_library)
+                        .map_err(|err| open_failure(err.as_ref()))
+                },
             );
             settings.open_library = opening.dir;
             settings.notices.extend(opening.notice);

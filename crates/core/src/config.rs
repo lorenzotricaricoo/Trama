@@ -201,6 +201,10 @@ pub struct AppConfig {
     /// when this file never recorded it, which is the case of every install made before
     /// the onboarding existed.
     pub onboarding: Option<String>,
+    /// This computer's identifier (#379), a UUID made once
+    /// ([`AppConfig::ensure_computer_id`]) and never a name: a library records which
+    /// computer opened it last ([`crate::storage::Library::last_opener`]).
+    pub computer_id: Option<uuid::Uuid>,
     /// Keys written by another version of Trama, kept as they are.
     other: Map<String, Value>,
 }
@@ -219,6 +223,7 @@ impl Default for AppConfig {
             microphone: None,
             global_shortcut: DEFAULT_GLOBAL_SHORTCUT.to_owned(),
             onboarding: None,
+            computer_id: None,
             other: Map::new(),
         }
     }
@@ -235,6 +240,7 @@ const KEY_AGENTS_READ_LIBRARY: &str = "agentsReadLibrary";
 const KEY_MICROPHONE: &str = "microphone";
 const KEY_GLOBAL_SHORTCUT: &str = "globalShortcut";
 const KEY_ONBOARDING: &str = "onboarding";
+const KEY_COMPUTER_ID: &str = "computerId";
 const KNOWN_KEYS: &[&str] = &[
     KEY_LIBRARY_DIR,
     KEY_INTERFACE_LANGUAGE,
@@ -247,6 +253,7 @@ const KNOWN_KEYS: &[&str] = &[
     KEY_MICROPHONE,
     KEY_GLOBAL_SHORTCUT,
     KEY_ONBOARDING,
+    KEY_COMPUTER_ID,
 ];
 
 impl AppConfig {
@@ -345,6 +352,9 @@ impl AppConfig {
                 .filter(|shortcut| is_valid_shortcut(shortcut))
                 .unwrap_or(defaults.global_shortcut),
             onboarding: string(&map, KEY_ONBOARDING).filter(|step| is_onboarding_step(step)),
+            computer_id: string(&map, KEY_COMPUTER_ID)
+                .and_then(|id| uuid::Uuid::parse_str(&id).ok())
+                .filter(|id| !id.is_nil()),
             other: Map::new(),
         };
         map.retain(|key, _| !KNOWN_KEYS.contains(&key.as_str()));
@@ -374,6 +384,7 @@ impl AppConfig {
         put(KEY_MICROPHONE, self.microphone.clone());
         put(KEY_GLOBAL_SHORTCUT, Some(self.global_shortcut.clone()));
         put(KEY_ONBOARDING, self.onboarding.clone());
+        put(KEY_COMPUTER_ID, self.computer_id.map(|id| id.to_string()));
         map.insert(
             KEY_REDUCE_TRANSPARENCY.to_owned(),
             Value::Bool(self.reduce_transparency),
@@ -404,6 +415,19 @@ impl AppConfig {
             fs::create_dir_all(dir)?;
         }
         write_atomically(path, self.to_json().as_bytes())
+    }
+
+    /// This computer's identifier, made now if the file had none: returns it, and whether
+    /// it is new (the caller then saves the configuration).
+    pub fn ensure_computer_id(&mut self) -> (uuid::Uuid, bool) {
+        match self.computer_id {
+            Some(id) => (id, false),
+            None => {
+                let id = uuid::Uuid::now_v7();
+                self.computer_id = Some(id);
+                (id, true)
+            }
+        }
     }
 
     /// Sets the interface language; `None` follows macOS.
@@ -663,6 +687,27 @@ mod tests {
         config.save(&path).unwrap();
         assert_eq!(AppConfig::load(&path).config, config);
         assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn the_computer_id_is_made_once_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(CONFIG_FILE);
+        let mut config = AppConfig::load(&path).config;
+        assert_eq!(config.computer_id, None);
+        let (id, made) = config.ensure_computer_id();
+        assert!(made);
+        assert_eq!(config.ensure_computer_id(), (id, false));
+        config.save(&path).unwrap();
+        let mut loaded = AppConfig::load(&path).config;
+        assert_eq!(loaded.ensure_computer_id(), (id, false));
+        // Not a UUID, or the nil one: none, and a new one is made.
+        for bad in [
+            r#"{"computerId":"laptop"}"#,
+            r#"{"computerId":"00000000-0000-0000-0000-000000000000"}"#,
+        ] {
+            assert_eq!(AppConfig::parse(bad).computer_id, None, "{bad}");
+        }
     }
 
     #[test]

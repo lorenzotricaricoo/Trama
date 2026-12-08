@@ -1,7 +1,6 @@
 //! Sources, their versions, notes and the trash.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -791,8 +790,8 @@ fn purge(tx: &Connection, now: Timestamp, sources: Vec<Id>) -> Result<Purged> {
         })?;
         for row in rows {
             let (audio, timing) = row?;
-            audio_paths.push(PathBuf::from(audio));
-            audio_paths.extend(timing.map(PathBuf::from));
+            audio_paths.push(super::library_path(&audio));
+            audio_paths.extend(timing.as_deref().map(super::library_path));
         }
         if load_source(tx, *id)?.kind == SourceKind::Meeting {
             audio_paths.push(Library::meeting_audio_dir(*id));

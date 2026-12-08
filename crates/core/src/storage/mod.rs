@@ -24,6 +24,7 @@ mod meetings;
 mod migrations;
 mod pages;
 mod placement;
+mod portable;
 mod providers;
 mod reads;
 mod replies;
@@ -38,11 +39,13 @@ mod usage;
 
 use std::fs::{File, TryLockError};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
+
+use portable::library_relative;
 
 pub use backlog::{BacklogPause, CuratorBacklog};
 pub use backup::{Backup, BackupReason, BackupSource};
@@ -57,6 +60,7 @@ pub use model::*;
 pub use names::compare_names;
 pub use pages::*;
 pub use placement::{ItemsToPlace, placement_subject};
+pub use portable::{LastOpener, Opener, library_path, platform};
 pub use providers::*;
 pub use reads::AssignedSource;
 pub use replies::KeptReply;
@@ -141,6 +145,8 @@ pub struct Library {
     // `None` only while *Delete the library* moves the folder on Windows, and once it
     // failed and closed the library (see `start_over`).
     lock: Option<File>,
+    /// The computer that opened it, recorded again in a library made by starting over.
+    opener: Option<Opener>,
 }
 
 impl std::fmt::Debug for Library {
@@ -167,7 +173,11 @@ impl Library {
     pub fn open_with(root: impl AsRef<Path>, options: OpenOptions) -> Result<Self> {
         let root = root.as_ref().to_path_buf();
         let clock = options.clock.unwrap_or_else(|| Box::new(SystemClock));
-        let opened = Opened::open(&root, clock.now(), true, None, options.backups.as_deref())?;
+        let now = clock.now();
+        let opened = Opened::open(&root, now, true, None, options.backups.as_deref())?;
+        if let Some(opener) = &options.opener {
+            portable::record_opener(&opened.conn, opener, now)?;
+        }
         Ok(Self {
             root,
             conn: opened.conn,
@@ -176,6 +186,7 @@ impl Library {
             knowledge_tracking: None,
             backup_gate: Arc::default(),
             lock: Some(opened.lock),
+            opener: options.opener,
         })
     }
 }
@@ -185,6 +196,7 @@ impl Library {
 pub struct OpenOptions {
     clock: Option<Box<dyn Clock>>,
     backups: Option<PathBuf>,
+    opener: Option<Opener>,
 }
 
 impl OpenOptions {
@@ -199,13 +211,21 @@ impl OpenOptions {
         self
     }
 
-    /// The backups folder ([`backup`]): when the library's schema is older than this
-    /// build's, a backup is written there before the first migration runs, and when it
+    /// The backups folder ([`backup`]), which holds a folder for each library: when the
+    /// library's schema is older than this build's, a backup is written into the
+    /// library's folder there before the first migration runs, and when it
     /// can't be, the library is not upgraded and opening fails with
     /// [`StorageError::MigrationBackupFailed`]. A new library, or one already up to date,
     /// takes none. Without it, no backup is taken.
     pub fn backups(mut self, dir: impl Into<PathBuf>) -> Self {
         self.backups = Some(dir.into());
+        self
+    }
+
+    /// The computer that opens the library for work: recorded as its last opener
+    /// ([`Library::last_opener`]). Without it, nothing is recorded.
+    pub fn opener(mut self, opener: Opener) -> Self {
+        self.opener = Some(opener);
         self
     }
 }
@@ -270,6 +290,7 @@ impl Opened {
         }
         migrations::migrate(&mut conn, migrations::MIGRATIONS)?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        portable::ensure_library_id(&conn)?;
         let recovery = if recover {
             jobs::recover(&mut conn, now)?
         } else {
@@ -289,7 +310,8 @@ impl Opened {
 /// Runs SQLite's `quick_check` on the database at `path`, if there is one, through a
 /// read-only connection of its own: it can't write to the file, nor fold the write-ahead
 /// log into it when it closes, as the last read-write connection would. When the check
-/// finds a problem, [`StorageError::Damaged`], naming the newest backup in `backups`.
+/// finds a problem, [`StorageError::Damaged`], naming the newest backup of this library
+/// in `backups`: none when its identifier can't be read, never another library's.
 ///
 /// `quick_check` reads every page and checks each table and index on its own, but not
 /// that the indexes match their tables, which `integrity_check` also does at a cost that
@@ -324,7 +346,10 @@ fn check_database(path: &Path, backups: Option<&Path>) -> Result<()> {
         },
     };
     crate::diagnostic!("WARN", "the library's database failed its quick check");
-    let newest_backup = match backups.map(backup::list_backups) {
+    let library_backups = backups.and_then(|root| {
+        portable::read_library_id(path).map(|id| backup::library_backups_dir(root, id))
+    });
+    let newest_backup = match library_backups.as_deref().map(backup::list_backups) {
         Some(Ok(list)) => list.into_iter().next().map(|backup| backup.path),
         Some(Err(err)) => {
             crate::diagnostic!("WARN", "cannot list the backups: {}", err.code());
@@ -510,22 +535,6 @@ impl Library {
 /// back to, and releases, the innermost savepoint of that name.
 const TRANSACTION_SAVEPOINT: &str = "library_transaction";
 
-/// Checks that a path stored in the library is relative and stays inside it.
-fn library_relative(path: &Path) -> Result<String> {
-    let inside = !path.as_os_str().is_empty()
-        && path
-            .components()
-            .all(|component| matches!(component, Component::Normal(_)));
-    if !inside {
-        return Err(StorageError::Invalid(
-            "audio paths must be relative to the library",
-        ));
-    }
-    path.to_str()
-        .map(str::to_owned)
-        .ok_or(StorageError::Invalid("audio paths must be valid UTF-8"))
-}
-
 /// Reads a UUID stored as text.
 fn parse_id(text: &str) -> Result<Id> {
     Id::parse_str(text).map_err(|_| StorageError::Corrupt(format!("invalid id {text:?}")))
@@ -643,15 +652,6 @@ mod tests {
         // A cut that falls on a space leaves none at the end.
         let words = format!("{} next", "è".repeat(MAX_TITLE_CHARS - 1));
         assert_eq!(title_line(&words), "è".repeat(MAX_TITLE_CHARS - 1));
-    }
-
-    #[test]
-    fn library_paths_stay_inside() {
-        assert!(library_relative(Path::new("audio/x/me.wav")).is_ok());
-        assert!(library_relative(Path::new("/tmp/me.wav")).is_err());
-        assert!(library_relative(Path::new("audio/../../me.wav")).is_err());
-        assert!(library_relative(Path::new("./me.wav")).is_err());
-        assert!(library_relative(Path::new("")).is_err());
     }
 
     #[test]
