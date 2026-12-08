@@ -30,7 +30,8 @@ Rules:
   work that never comes up in a meeting ("closed by you"), undo any change of the
   curator, and write a **note to the curator** to correct it or add context. A later run
   never overrides what the user did, and every change, by the curator or by the user, is
-  in the page's history. There is no personal to-do view in the MVP.
+  in the page's history. The **Actions** screen gathers the actions of every project in
+  one list, the user's or everyone's, by due date (#377).
 - **New projects are confirmed by the user.** The curator proposes them as doubts; the
   user accepts, accepts with another name, icon or colour, or rejects.
 - **Topics** (pages for subjects that cross projects) and **terms** (a glossary) come
@@ -45,9 +46,10 @@ once that phase ships.
 
 | Item | Content | Phase |
 |------|---------|-------|
-| **Home** | Dashboard: latest meetings, pending doubts, active projects, recent curator changes, recent people | 1 (tiles grow with each phase) |
+| **Home** | Dashboard: latest meetings, pending doubts, active projects, recent curator changes, recent people; the count of open actions opens *Actions* | 1 (tiles grow with each phase) |
 | **Sources** | All sources with filters (meetings, notes, documents, without project, trash) and search | 1 |
 | **Projects** | Project pages | 2 |
+| **Actions** | The actions across projects, the user's or everyone's, by due date; the item shows how many of the user's are overdue, in amber | 2 |
 | **People** | Person pages | 2 |
 | **Doubts** | The review queue, one question at a time; the item shows how many are waiting | 2 |
 | **Chat** | One global chat over the whole knowledge base | 3 |
@@ -79,6 +81,7 @@ Always available:
 | **First launch** | Meeting language, microphone and system audio permissions, provider, transcription model download, menu bar and shortcut. See *First launch* below | 1 |
 | **Settings** | Providers and models, transcription, recording, data and privacy, Claude (MCP), general | 1 |
 | **Project page** | Overview with citations; actions, decisions, requirements and open questions, each with citations; people, sources, timeline; notes to the curator; history; "copy brief". The actions come first (#356): the open ones by due date, then those with no date, an overdue one ("Overdue · 3 Dec") and one due today ("Due today") marked; the closed ones folded under "12 closed", as the less certain ones are; filters *All · Mine · Overdue* and by owner. Each list folds from its title; which ones, and the filter, are kept per project while the app runs | 2 |
+| **Actions** | The open actions of every project (#377), *Mine · Everyone* (kept while the app runs), grouped *Overdue · Due this week · Later · No date*: the week is the user's, as Home counts its meetings, and within a group the earliest date comes first. Each row is the one of a project page, with its project's chip (it opens the project), its owner under *Everyone*, its due date ("Overdue · 3 Dec", "Due today") and its citations (they open the source at the minute or the passage); its "…" menu closes or opens it again, writes the curator a note about it (in a dialog, as there is no page to hold the composer) and opens its source. Closing from here shows the notice with *Undo*, as on a page. The less certain ones fold below the groups, then the closed ones under "12 closed", read when the fold opens. With nothing open in the user's name it says how the curator puts an action there ("when a meeting says you will do it"), and points to Settings › Profile while the user has not said who they are. Opened from the sidebar, from Home's count of open actions (on everyone's, the ones it counts) and from the command bar ("Actions", "My actions"). It has no shortcut of its own: no other screen has one | 2 |
 | **Person page** | Overview with citations, role, projects, actions, where the person is mentioned; notes to the curator; history. Their actions are ordered, marked and folded as a project's | 2 |
 | **Doubts** | One question at a time: the source, the evidence quoted with timestamps, the options with the curator's proposal, "skip for now". A new project can be accepted with another name, icon or colour. "It's someone else…" and "Another project…" open a searchable list inside the card (↑↓, ↵, Esc back to the card) to answer with a person or project the curator did not propose, or a new one; projects can be several, and for an assignment the proposed one starts ticked. A doubt that changed meanwhile is read again rather than tried again. Home leaves these two out: they are answered here | 2 |
 | **Chat** | Conversation list, answers with numbered citations and their sources, scope of the question | 3 |
@@ -102,13 +105,14 @@ what it found, with no navigation (see *Knowledge change events* in the data mod
   opens again empty after *Try again*.
 - **A failed read says so, with *Try again*, never as empty.** Where it stands:
   - in place of the screen, when there is nothing else to show: project and person
-    pages, a note, a meeting, the Projects and People lists and the doubts read for the
-    first time, Home when nothing could be read;
+    pages, a note, a meeting, the Projects, People and Actions lists and the doubts read
+    for the first time, Home when nothing could be read;
   - in place of the tile or the list: Sources and its search, the trash, each tile of
     Home (latest meetings, recent notes, the doubt, the curator's changes, projects,
-    people), what the curator extracted from a meeting or a note;
-  - as one line above what is still shown: the doubts, the People and Projects lists
-    read again after a change (they may be out of date), the Profile form, the startup
+    people), what the curator extracted from a meeting or a note, the closed actions of
+    the Actions screen;
+  - as one line above what is still shown: the doubts, the People, Projects and Actions
+    lists read again after a change (they may be out of date), the Profile form, the startup
     notices, the providers with the models per task (one read, one line), the budget
     and the audio still kept in Settings, a search of the command bar that failed (in
     part, or all of it);
@@ -116,8 +120,8 @@ what it found, with no navigation (see *Knowledge change events* in the data mod
   - in the chrome: a row in the sidebar below the projects read before, and a pill in
     the top bar where the curator's progress goes.
 - **No count where a read failed**: a failed search of Sources shows no counts on its
-  filters. The sidebar shows no count of the doubts before it is read, then keeps the
-  last one when a read again fails.
+  filters. The sidebar shows no count of the doubts, nor of the overdue actions, before
+  it is read, then keeps the last one when a read again fails.
 - **A change made with *Undo*** says so in a notice, wherever it is made: the icon and
   colour of a project, from its page or the sidebar, like a rename.
 

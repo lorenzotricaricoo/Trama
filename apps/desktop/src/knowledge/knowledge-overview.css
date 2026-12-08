@@ -209,18 +209,8 @@
 }
 
 /* An open action past its due date, or due today (#356). The words say it ("Overdue · 3
-   Dec", "Due today"); the weight and, when late, a tinted pill make it stand out. Amber,
-   never red: red is for recording. The colour is defined here until it joins the tokens. */
-.t-app.t-dark {
-  --late: oklch(0.84 0.12 75);
-  --late-soft: oklch(0.8 0.13 75 / 0.16);
-}
-
-.t-app.t-light {
-  --late: oklch(0.5 0.12 65);
-  --late-soft: oklch(0.8 0.13 75 / 0.24);
-}
-
+   Dec", "Due today"); the weight and, when late, a tinted pill make it stand out, in the
+   amber of `--late` (docs/design/tokens.css). */
 .pj-due[data-due] {
   color: var(--ink);
   font-weight: 600;

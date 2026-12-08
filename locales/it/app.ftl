@@ -158,6 +158,8 @@ command-bar-label = Barra dei comandi
 command-input = Cerca o scrivi un comando
 command-group-navigate = Vai a
 command-group-actions = Azioni
+# Apre la schermata Azioni sulle proprie (#377).
+command-my-actions = Le mie azioni
 command-group-projects = Progetti
 command-group-people = Persone
 command-group-items = Ricavato dal curatore

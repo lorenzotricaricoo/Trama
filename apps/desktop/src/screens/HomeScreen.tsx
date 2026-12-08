@@ -35,7 +35,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { ProjectChips } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
 import { useSourceFormat } from './sources';
-import { dateFormats, formatClock, localMidnight, useLocalDay } from '../i18n/dates';
+import { dateFormats, formatClock, useLocalDay, weekStart } from '../i18n/dates';
 import '../knowledge/knowledge.css';
 
 interface HomeScreenProps {
@@ -59,6 +59,8 @@ interface HomeScreenProps {
   onProjects?: () => void;
   onPeople?: () => void;
   onDoubts?: () => void;
+  /** Opens the Actions screen on everyone's open actions, those Home counts (#377). */
+  onActions?: () => void;
 }
 
 /**
@@ -84,25 +86,6 @@ const rise: Variants = {
 const noop = () => undefined;
 const NO_JOBS: readonly Job[] = [];
 
-/** The week data of a locale: engines have the `getWeekInfo()` method or the older `weekInfo` property. */
-type WeekLocale = Intl.Locale & {
-  getWeekInfo?: () => { firstDay: number };
-  weekInfo?: { firstDay: number };
-};
-
-/** Midnight of the first day of this week in the user's locale (Monday where unknown). */
-export function weekStart(locale: string, now = new Date()): number {
-  let first = 1;
-  try {
-    const parsed = new Intl.Locale(locale) as WeekLocale;
-    const info = parsed.getWeekInfo?.() ?? parsed.weekInfo;
-    if (info) first = info.firstDay % 7;
-  } catch {
-    // An unknown locale keeps Monday.
-  }
-  return localMidnight(now.getTime(), -((now.getDay() - first + 7) % 7));
-}
-
 /**
  * Home: the counts of the week, the latest meetings with their projects, the first doubt
  * of the curator with its answers, the curator's latest changes with *Undo*, the active
@@ -125,6 +108,7 @@ export function HomeScreen({
   onProjects = noop,
   onPeople = noop,
   onDoubts = noop,
+  onActions = noop,
 }: HomeScreenProps) {
   const { t, locale } = useI18n();
   const format = useSourceFormat();
@@ -301,7 +285,10 @@ export function HomeScreen({
             </div>
             <div>
               <dt>
-                {t('home-sum-actions', { count: overview.openActions })}
+                {/* The count opens the actions it counts (#377). */}
+                <Button className="home-sumlink" onPress={onActions}>
+                  {t('home-sum-actions', { count: overview.openActions })}
+                </Button>
                 {overview.lessCertainOpenActions > 0 && (
                   <span className="home-sumless">
                     {t('less-certain-count', { count: overview.lessCertainOpenActions })}

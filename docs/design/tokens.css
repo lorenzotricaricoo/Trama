@@ -78,6 +78,8 @@
   --mute: oklch(0.71 0.01 270);
   --faint: oklch(0.62 0.01 270);
   --danger-t: oklch(0.7 0.17 25); /* red as text; the solid red is --danger */
+  --late: oklch(0.84 0.12 75); /* an overdue action: amber, never red (red is for recording) */
+  --late-soft: oklch(0.8 0.13 75 / .16);
   --acc-t: oklch(0.85 calc(var(--c) * .85) var(--h));
   --acc-soft: oklch(0.8 var(--c) var(--h) / .14);
   --kbg: oklch(1 0 0 / .1);
@@ -106,6 +108,8 @@
   --mute: oklch(0.46 0.01 270);
   --faint: oklch(0.53 0.01 270);
   --danger-t: oklch(0.52 0.19 25); /* red as text; the solid red is --danger */
+  --late: oklch(0.5 0.12 65); /* an overdue action: amber, never red (red is for recording) */
+  --late-soft: oklch(0.8 0.13 75 / .24);
   --acc-t: oklch(0.48 calc(var(--c) * .9) var(--h));
   --acc-soft: oklch(0.8 var(--c) var(--h) / .22);
   --kbg: oklch(0 0 0 / .075);

@@ -158,6 +158,8 @@ command-bar-label = Command bar
 command-input = Search or type a command
 command-group-navigate = Go to
 command-group-actions = Actions
+# Opens the Actions screen on the user's own (#377).
+command-my-actions = My actions
 command-group-projects = Projects
 command-group-people = People
 command-group-items = Found by the curator

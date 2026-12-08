@@ -9,6 +9,18 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Added
 
+- An **Actions** screen answers "what do I owe, and what is late?"
+  ([#377](https://github.com/lorenzotricaricoo/Trama/issues/377)). It sits in the sidebar
+  between Projects and People, which shows how many of your actions are overdue. It lists
+  the open actions of every project, yours or everyone's, grouped as overdue, due this
+  week, later and with no date; each row shows its project, its owner (for everyone's),
+  its due date and the quotes it comes from, which open the meeting at the minute. You
+  close an action, open it again or write the curator a note from the row, as on a project
+  page, with *Undo*. The less certain ones and the closed ones fold below. Home's count of
+  open actions opens it, and the command bar has "My actions". If nothing is in your name
+  yet, it says how the curator puts actions there, and points to your profile when you
+  have not said who you are.
+
 - Trama can be installed on Windows from an installer you build yourself
   ([#367](https://github.com/lorenzotricaricoo/Trama/issues/367)): `npm run bundle` in
   `apps/desktop` makes `Trama_<version>_x64-setup.exe`, which installs Trama for your user

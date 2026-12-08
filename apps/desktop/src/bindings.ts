@@ -291,6 +291,8 @@ export const commands = {
 	undoChange: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("undo_change", { changeId }, options),
 	/**  People for the People list. */
 	listPeople: (options?: InvokeOptions) => __TAURI_INVOKE<PersonRow[]>("list_people", undefined, options),
+	/**  The actions across projects: `owner`'s, open or `closed`, of one project or of all. */
+	listActions: (owner: ActionOwner, closed: boolean, projectId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ActionsView>("list_actions", { owner, closed, projectId }, options),
 	/**  The page of a person. */
 	getPersonPage: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<PersonPage>("get_person_page", { id }, options),
 	/**  Renames a person or changes their role; returns the change to undo. */
@@ -444,6 +446,42 @@ export const commands = {
 /* Types */
 /**  An accent of the visual direction (`trama_core::config::ACCENTS`). */
 export type Accent = "lime" | "blue" | "purple" | "pink" | "red" | "orange" | "yellow" | "green" | "graphite";
+
+/**  Whose actions the Actions screen asks for. */
+export type ActionOwner = 
+/**  The user's. */
+{ kind: "mine" } | 
+/**  Everyone's, those with no owner included. */
+{ kind: "everyone" } | 
+/**  One person's. */
+{ kind: "person"; id: string };
+
+/**  What the Actions screen shows for a filter. */
+export type ActionsView = {
+	/**
+	 *  The user: "Mine" stands for them, and an empty name says they have not said who
+	 *  they are yet, so the curator can't recognise them in a meeting.
+	 */
+	me: PersonView,
+	/**
+	 *  The actions asked for, open or closed, confident and less certain (each says),
+	 *  oldest first: the screen groups them by due date.
+	 */
+	actions: ItemView[],
+	/**
+	 *  How many actions of the same owner and project are closed (done or dropped): the
+	 *  fold that loads them says how many before they are read.
+	 */
+	closed: number,
+	/**  The projects of the actions, by name. */
+	projects: ProjectView[],
+	/**  The owners of the actions, by name, the user first. */
+	people: PersonView[],
+	/**  The sources the actions cite (none in the trash), oldest first. */
+	sources: SourceRow[],
+	/**  The actions with a note for the curator. */
+	noted: string[],
+};
 
 /**  Who made a change, closed an action or linked a source. */
 export type Actor = "curator" | "user";

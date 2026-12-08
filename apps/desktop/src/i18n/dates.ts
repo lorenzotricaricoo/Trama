@@ -106,6 +106,25 @@ export function localMidnight(at: number, days = 0): number {
   return date.getTime();
 }
 
+/** The week data of a locale: engines have the `getWeekInfo()` method or the older `weekInfo` property. */
+type WeekLocale = Intl.Locale & {
+  getWeekInfo?: () => { firstDay: number };
+  weekInfo?: { firstDay: number };
+};
+
+/** Midnight of the first day of this week in the user's locale (Monday where unknown). */
+export function weekStart(locale: string, now = new Date()): number {
+  let first = 1;
+  try {
+    const parsed = new Intl.Locale(locale) as WeekLocale;
+    const info = parsed.getWeekInfo?.() ?? parsed.weekInfo;
+    if (info) first = info.firstDay % 7;
+  } catch {
+    // An unknown locale keeps Monday.
+  }
+  return localMidnight(now.getTime(), -((now.getDay() - first + 7) % 7));
+}
+
 /** Longest wait between two readings of the clock: a timer set for midnight can fire late
  * after the Mac slept, even with the window focused all along. */
 const MAX_DAY_WAIT_MS = 60 * 60 * 1000;

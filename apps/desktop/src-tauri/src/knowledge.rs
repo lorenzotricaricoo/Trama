@@ -5,8 +5,10 @@
 //!
 //! Every edit returns the id of the change it made, so the interface can offer *Undo*.
 
+use serde::Deserialize;
 use tauri::AppHandle;
 use trama_core::knowledge::edits;
+use trama_core::knowledge::views::actions::{self, ActionsFilter, ActionsView, Whose};
 use trama_core::knowledge::views::lists::{self, PersonRow, ProjectRow};
 use trama_core::knowledge::views::pages::{self, PersonPage, ProjectPage};
 use trama_core::storage::{Change, Id, Library};
@@ -43,6 +45,59 @@ pub fn project_page(library: &Library, id: Id) -> CommandResult<ProjectPage> {
 /// The page of a person.
 pub fn person_page(library: &Library, id: Id) -> CommandResult<PersonPage> {
     Ok(pages::person_page(library, id)?)
+}
+
+/// Whose actions the Actions screen asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ActionOwner {
+    /// The user's.
+    Mine,
+    /// Everyone's, those with no owner included.
+    Everyone,
+    /// One person's.
+    Person { id: String },
+}
+
+/// The Actions screen (#377): the core's read model
+/// (`trama_core::knowledge::views::actions`). An unknown id is `invalid_id`, a removed
+/// person `person_not_found`, a removed project `project_not_found`.
+pub fn action_list(
+    library: &Library,
+    owner: &ActionOwner,
+    closed: bool,
+    project_id: Option<&str>,
+) -> CommandResult<ActionsView> {
+    let whose = match owner {
+        ActionOwner::Mine => Whose::Mine,
+        ActionOwner::Everyone => Whose::Everyone,
+        ActionOwner::Person { id } => Whose::Person(parse_id(id)?),
+    };
+    let project_id = project_id.map(parse_id).transpose()?;
+    Ok(actions::actions(
+        library,
+        &ActionsFilter {
+            whose,
+            closed,
+            project_id,
+        },
+    )?)
+}
+
+/// The actions across projects: `owner`'s, open or `closed`, of one project or of all.
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub async fn list_actions(
+    app: AppHandle,
+    owner: ActionOwner,
+    closed: bool,
+    project_id: Option<String>,
+) -> CommandResult<ActionsView> {
+    with_library(app, move |library| {
+        action_list(library, &owner, closed, project_id.as_deref())
+    })
+    .await
 }
 
 /// Projects for the sidebar and the Projects list.
@@ -223,5 +278,103 @@ mod tests {
             Err(CommandError::new("person_not_found"))
         );
         assert_eq!(parse_id("x"), Err(CommandError::new("invalid_id")));
+    }
+
+    #[test]
+    fn the_action_list_is_the_core_view_and_says_why_it_cannot_be_read() {
+        let (_dir, mut library) = test_library();
+        let create = |library: &mut Library, kind, values: serde_json::Value| {
+            library
+                .apply_change(NewChange::create(
+                    Actor::User,
+                    kind,
+                    values.as_object().unwrap().clone(),
+                ))
+                .unwrap()
+                .applied()
+                .unwrap()
+                .target_id
+        };
+        let me = library.me().unwrap().id;
+        let atlas = create(
+            &mut library,
+            TargetKind::Project,
+            json!({ "name": "Atlas" }),
+        );
+        let ugo = create(&mut library, TargetKind::Person, json!({ "name": "Ugo" }));
+        for owner in [me, ugo] {
+            create(
+                &mut library,
+                TargetKind::Item,
+                json!({ "kind": "action", "text": "Send the draft",
+                        "owner_id": owner.to_string(), "project_id": atlas.to_string() }),
+            );
+        }
+
+        let filter = |whose, closed, project_id| ActionsFilter {
+            whose,
+            closed,
+            project_id,
+        };
+        for (owner, whose) in [
+            (ActionOwner::Mine, Whose::Mine),
+            (ActionOwner::Everyone, Whose::Everyone),
+            (
+                ActionOwner::Person {
+                    id: ugo.to_string(),
+                },
+                Whose::Person(ugo),
+            ),
+        ] {
+            for closed in [false, true] {
+                assert_eq!(
+                    action_list(&library, &owner, closed, None).unwrap(),
+                    actions::actions(&library, &filter(whose, closed, None)).unwrap()
+                );
+            }
+        }
+        let atlas_id = atlas.to_string();
+        let in_atlas = action_list(&library, &ActionOwner::Everyone, false, Some(&atlas_id));
+        assert_eq!(in_atlas.unwrap().actions.len(), 2);
+        let mine = action_list(&library, &ActionOwner::Mine, false, None).unwrap();
+        assert_eq!(mine.actions.len(), 1);
+
+        // The codes the interface translates.
+        let unknown = ActionOwner::Person { id: "x".into() };
+        assert_eq!(
+            action_list(&library, &unknown, false, None),
+            Err(CommandError::new("invalid_id"))
+        );
+        assert_eq!(
+            action_list(&library, &ActionOwner::Mine, false, Some("x")),
+            Err(CommandError::new("invalid_id"))
+        );
+        for (kind, id) in [(TargetKind::Project, atlas), (TargetKind::Person, ugo)] {
+            library
+                .apply_change(NewChange::remove(Actor::User, kind, id))
+                .unwrap();
+        }
+        let ugo = ActionOwner::Person {
+            id: ugo.to_string(),
+        };
+        assert_eq!(
+            action_list(&library, &ugo, false, None),
+            Err(CommandError::new("person_not_found"))
+        );
+        assert_eq!(
+            action_list(&library, &ActionOwner::Everyone, false, Some(&atlas_id)),
+            Err(CommandError::new("project_not_found"))
+        );
+    }
+
+    #[test]
+    fn the_owner_arrives_as_the_frontend_sends_it() {
+        let parse = |value| serde_json::from_value::<ActionOwner>(value).unwrap();
+        assert_eq!(parse(json!({ "kind": "mine" })), ActionOwner::Mine);
+        assert_eq!(parse(json!({ "kind": "everyone" })), ActionOwner::Everyone);
+        assert_eq!(
+            parse(json!({ "kind": "person", "id": "abc" })),
+            ActionOwner::Person { id: "abc".into() }
+        );
     }
 }

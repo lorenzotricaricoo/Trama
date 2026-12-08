@@ -53,6 +53,7 @@ import { useShellEvents } from './shell/useShellEvents';
 import { useSidebarCollapsed } from './shell/useSidebarCollapsed';
 import {
   ArrowBendUpLeftIcon,
+  CheckCircleIcon,
   DownloadSimpleIcon,
   NotePencilIcon,
   RecordIcon,
@@ -63,6 +64,7 @@ import {
 import { useAppearance } from './appearance';
 import { useThemeClasses } from './useThemeClasses';
 import { useDoubtCount } from './doubts/useDoubtCount';
+import { useOverdueCount } from './knowledge/useOverdueCount';
 import { formatClock } from './i18n/dates';
 
 // Screens leave quickly towards where they came from and enter from the direction of travel.
@@ -138,6 +140,7 @@ function Shell({
   const notice = useNotice();
   const projects = useProjects();
   const doubts = useDoubtCount();
+  const overdue = useOverdueCount();
   const startupNotices = useStartupNotices();
   const said = useRef(false);
   useEffect(() => {
@@ -297,6 +300,14 @@ function Shell({
       run: () => nav.navigate(item.id),
     })),
     {
+      // The user's own actions, by name (#377); "Actions" above opens the last choice.
+      id: 'my-actions',
+      group: 'navigate',
+      label: t('command-my-actions'),
+      icon: CheckCircleIcon,
+      run: () => nav.navigate('actions', undefined, { whose: 'mine' }),
+    },
+    {
       id: 'new-note',
       group: 'actions',
       label: t('note-new'),
@@ -389,7 +400,7 @@ function Shell({
           active={navItemOf(nav.screen)}
           activeProjectId={nav.projectId}
           collapsed={collapsed}
-          counts={{ doubts }}
+          counts={{ doubts, actions: overdue }}
           onNavigate={nav.navigate}
           projects={pinned}
           projectsFailed={projects.failed}

@@ -139,6 +139,43 @@
   line-height: 1.2;
 }
 
+/* The count of the open actions opens the Actions screen (#377): its label is the button,
+   stretched over the number above it. */
+.home-sum > div:has(.home-sumlink) {
+  position: relative;
+}
+
+.home-sumlink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.home-sumlink::after {
+  content: '';
+  position: absolute;
+  inset: -2px -4px;
+  border-radius: 6px;
+}
+
+.home-sumlink[data-hovered] {
+  color: var(--ink);
+}
+
+/* The ring goes round the number and the label together. */
+.home-sumlink[data-focus-visible] {
+  outline: none;
+}
+
+.home-sumlink[data-focus-visible]::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
 /* The open actions that are less certain, under the label of the count (#336). */
 .home-sumless {
   display: block;

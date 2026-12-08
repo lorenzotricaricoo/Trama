@@ -263,6 +263,35 @@ actions-closed-open = { $count ->
    *[other] Chiuse · { $count }
 }
 
+## La schermata Azioni: le azioni di tutti i progetti (#377)
+
+nav-actions = Azioni
+# La voce della barra laterale con le azioni in ritardo dell'utente, per VoiceOver: "Azioni, 2 in ritardo".
+nav-count-overdue = { $label }, { $count } in ritardo
+actions-title = Azioni
+actions-desc = Cosa c'è da fare nei tuoi progetti, per scadenza.
+actions-whose = Di chi sono le azioni
+actions-mine = Le mie
+actions-everyone = Di tutti
+# I gruppi delle azioni aperte, per scadenza.
+actions-group-overdue = In ritardo
+actions-group-week = Questa settimana
+actions-group-later = Più avanti
+actions-group-none = Senza data
+actions-load-failed = Non riesco a leggere le azioni.
+actions-reload-failed = Non riesco a rileggere le azioni: questo elenco potrebbe non essere aggiornato.
+actions-closed-failed = Non riesco a leggere le azioni chiuse.
+actions-empty-mine-title = Niente a tuo nome
+actions-empty-mine-body = Il curatore mette un'azione a tuo nome quando in un meeting si dice che te ne occupi tu.
+# Le mie, prima che l'utente dica chi è nel profilo.
+actions-empty-me-body = Il curatore mette un'azione a tuo nome quando in un meeting si dice che te ne occupi tu. Digli chi sei, così ti riconosce.
+actions-empty-me-profile = Apri il profilo
+actions-empty-everyone-title = Nessuna azione aperta
+actions-empty-everyone-body = Il curatore aggiunge un'azione quando un meeting o una nota dice che qualcuno farà qualcosa.
+# La finestra di *Nota per il curatore* nel menu «…» di questa schermata.
+actions-note-title = Nota per il curatore
+actions-note-body = Sull'azione «{ $text }». Il curatore ne tiene conto da ora, e finisce nella cronologia come «da te».
+
 ## Citazioni
 
 # Un numero dopo una frase; { $hint } dice la fonte e cosa apre.
