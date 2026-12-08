@@ -20,15 +20,6 @@ release ([releasing](docs/development/releasing.md)).
   open actions opens it, and the command bar has "My actions". If nothing is in your name
   yet, it says how the curator puts actions there, and points to your profile when you
   have not said who you are.
-- Claude can read the library on Windows
-  ([#378](https://github.com/lorenzotricaricoo/Trama/issues/378)), as on the Mac:
-  *Settings › Claude (MCP)* has the switch and the line that adds `trama-mcp.exe` to
-  Claude Code, quoted for PowerShell and the Command Prompt. On Windows Trama answers on a
-  port of this computer only (`127.0.0.1`), and only a program that sends the secret
-  written in `api.json`, a file only your user can read; `trama-mcp` checks that the app
-  proves it knows the other secret of that file before it sends a request. The computer
-  no longer goes to sleep on Windows while Trama records or transcribes and summarizes a
-  meeting.
 
 - **Check this model** in Settings › Providers and models
   ([#375](https://github.com/lorenzotricaricoo/Trama/issues/375)): beside each task's
@@ -70,6 +61,16 @@ release ([releasing](docs/development/releasing.md)).
   lists your microphones, and the onboarding checks the microphone: if Windows blocks it
   for desktop apps, Trama says so and opens the page of Settings where you allow it.
   System audio needs no permission on Windows, and the whole output device is recorded.
+
+- Claude can read the library on Windows
+  ([#378](https://github.com/lorenzotricaricoo/Trama/issues/378)), as on the Mac:
+  *Settings › Claude (MCP)* has the switch and the line that adds `trama-mcp.exe` to
+  Claude Code, quoted for PowerShell and the Command Prompt. On Windows Trama answers on a
+  port of this computer only (`127.0.0.1`), and only a program that sends the secret
+  written in `api.json`, a file only your user can read; `trama-mcp` checks that the app
+  proves it knows the other secret of that file before it sends a request. The computer
+  no longer goes to sleep on Windows while Trama records or transcribes and summarizes a
+  meeting.
 
 - On Windows, your AI provider keys are now kept in the Credential Manager
   ([#346](https://github.com/lorenzotricaricoo/Trama/issues/346)). Until now a key could
