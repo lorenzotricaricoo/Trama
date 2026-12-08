@@ -7,8 +7,8 @@
 //! [`ReadError`], a code the interface translates. Nothing of the file's text goes into an
 //! error or a log.
 //!
-//! What a document becomes in the library (a note, or a source of its own) is still to be
-//! decided by the maintainer; this module only reads, so every answer can use it.
+//! This module only reads. What a document is in the library (a source of its own kind,
+//! #433) is the storage's business.
 
 pub mod docx;
 
