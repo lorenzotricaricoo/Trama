@@ -9,6 +9,7 @@
           "atMs": 120000,
           "charEnd": null,
           "charStart": null,
+          "page": null,
           "quote": "Åsa decides",
           "role": "opened",
           "sourceId": "call"
@@ -50,6 +51,7 @@
           "atMs": 180000,
           "charEnd": null,
           "charStart": null,
+          "page": null,
           "quote": "Émile ships",
           "role": "opened",
           "sourceId": "call"
@@ -122,6 +124,7 @@
           "atMs": 120000,
           "charEnd": null,
           "charStart": null,
+          "page": null,
           "quote": "Åsa decides",
           "role": "mentioned",
           "sourceId": "call"
@@ -163,6 +166,7 @@
           "atMs": 60000,
           "charEnd": null,
           "charStart": null,
+          "page": null,
           "quote": "Örn and öberg talk",
           "role": "mentioned",
           "sourceId": "call"
@@ -204,6 +208,7 @@
           "atMs": 60000,
           "charEnd": null,
           "charStart": null,
+          "page": null,
           "quote": "Örn and öberg talk",
           "role": "mentioned",
           "sourceId": "call"
@@ -251,6 +256,7 @@
           "atMs": 120000,
           "charEnd": null,
           "charStart": null,
+          "page": null,
           "quote": "Åsa decides",
           "role": "mentioned",
           "sourceId": "call"
@@ -277,6 +283,7 @@
           "atMs": 60000,
           "charEnd": null,
           "charStart": null,
+          "page": null,
           "quote": "Örn and öberg talk",
           "role": "mentioned",
           "sourceId": "call"
@@ -303,6 +310,7 @@
           "atMs": 60000,
           "charEnd": null,
           "charStart": null,
+          "page": null,
           "quote": "Örn and öberg talk",
           "role": "mentioned",
           "sourceId": "call"
@@ -3850,6 +3858,7 @@
         "atMs": 120000,
         "charEnd": null,
         "charStart": null,
+        "page": null,
         "quote": "Åsa decides",
         "role": "mentioned",
         "sourceId": "call"
@@ -3890,6 +3899,7 @@
         "atMs": 60000,
         "charEnd": null,
         "charStart": null,
+        "page": null,
         "quote": "Örn and öberg talk",
         "role": "mentioned",
         "sourceId": "call"
@@ -3957,6 +3967,7 @@
         "atMs": 180000,
         "charEnd": null,
         "charStart": null,
+        "page": null,
         "quote": "Émile ships",
         "role": "opened",
         "sourceId": "call"
@@ -3994,6 +4005,7 @@
         "atMs": 60000,
         "charEnd": null,
         "charStart": null,
+        "page": null,
         "quote": "Örn and öberg talk",
         "role": "mentioned",
         "sourceId": "call"
@@ -4623,6 +4635,7 @@
         "atMs": 120000,
         "charEnd": null,
         "charStart": null,
+        "page": null,
         "quote": "Åsa decides",
         "role": "mentioned",
         "sourceId": "call"
@@ -4720,6 +4733,7 @@
         "atMs": 60000,
         "charEnd": null,
         "charStart": null,
+        "page": null,
         "quote": "Örn and öberg talk",
         "role": "mentioned",
         "sourceId": "call"
@@ -4793,6 +4807,7 @@
             "atMs": 180000,
             "charEnd": null,
             "charStart": null,
+            "page": null,
             "quote": "Émile ships",
             "role": "opened",
             "sourceId": "call"
@@ -4820,6 +4835,7 @@
         "atMs": 60000,
         "charEnd": null,
         "charStart": null,
+        "page": null,
         "quote": "Örn and öberg talk",
         "role": "mentioned",
         "sourceId": "call"
@@ -5627,6 +5643,7 @@
         "atMs": 120000,
         "charEnd": null,
         "charStart": null,
+        "page": null,
         "quote": "Åsa decides",
         "role": "opened",
         "sourceId": "call"
@@ -5792,6 +5809,7 @@
         "atMs": 180000,
         "charEnd": null,
         "charStart": null,
+        "page": null,
         "quote": "Émile ships",
         "role": "opened",
         "sourceId": "call"
@@ -6043,6 +6061,7 @@
         "atMs": 120000,
         "charEnd": null,
         "charStart": null,
+        "page": null,
         "quote": "Åsa decides",
         "role": "opened",
         "sourceId": "call"
@@ -9614,6 +9633,7 @@
             "atMs": 180000,
             "charEnd": null,
             "charStart": null,
+            "page": null,
             "quote": "Émile ships",
             "role": "opened",
             "sourceId": "call"
@@ -9849,6 +9869,7 @@
             "atMs": 120000,
             "charEnd": null,
             "charStart": null,
+            "page": null,
             "quote": "Åsa decides",
             "role": "opened",
             "sourceId": "call"
@@ -11829,6 +11850,7 @@
               "atMs": 180000,
               "charEnd": null,
               "charStart": null,
+              "page": null,
               "quote": "Émile ships",
               "role": "opened",
               "sourceId": "call"
@@ -12222,6 +12244,7 @@
               "atMs": 180000,
               "charEnd": null,
               "charStart": null,
+              "page": null,
               "quote": "Émile ships",
               "role": "opened",
               "sourceId": "call"
@@ -12287,6 +12310,7 @@
             "atMs": 180000,
             "charEnd": null,
             "charStart": null,
+            "page": null,
             "quote": "Émile ships",
             "role": "opened",
             "sourceId": "call"
@@ -12310,6 +12334,7 @@
             "atMs": 120000,
             "charEnd": null,
             "charStart": null,
+            "page": null,
             "quote": "Åsa decides",
             "role": "opened",
             "sourceId": "call"

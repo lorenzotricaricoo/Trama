@@ -132,6 +132,7 @@ const QUOTE = {
   quote: 'We go with OAuth',
   charStart: null,
   charEnd: null,
+  page: null,
 };
 
 function overview(overrides: Partial<HomeOverview> = {}): HomeOverview {
@@ -180,6 +181,7 @@ function overview(overrides: Partial<HomeOverview> = {}): HomeOverview {
           quote: 'I will send the keys by Friday',
           charStart: null,
           charEnd: null,
+          page: null,
         },
         source: KICKOFF,
       },

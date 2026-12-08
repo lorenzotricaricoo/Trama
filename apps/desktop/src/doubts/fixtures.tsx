@@ -149,6 +149,7 @@ const NEW_PROJECT = doubt({
       quote: 'we have to look at the contracts again in January',
       charStart: null,
       charEnd: null,
+      page: null,
     },
   ],
   subject: {
@@ -185,6 +186,7 @@ const quote = (sourceId: string, text: string, atMs: number | null) => ({
   quote: text,
   charStart: atMs === null ? 0 : null,
   charEnd: atMs === null ? text.length : null,
+  page: null,
 });
 
 const SAME_PROJECT = doubt({

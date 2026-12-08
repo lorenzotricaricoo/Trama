@@ -1,5 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { plainQuote } from './format';
+import { createBundle, createTranslate } from '../i18n/catalogs';
+import { sourceRow } from '../test/fixtures';
+import type { Citation } from './api';
+import { citationHint, citationPage, plainQuote } from './format';
+
+describe('the page of a citation (#433)', () => {
+  const t = createTranslate(createBundle('en'));
+  const it_ = createTranslate(createBundle('it'));
+  const pdf = sourceRow(0, { id: 'bilancio', kind: 'document', title: 'Bilancio' });
+  const note = sourceRow(0, { id: 'appunti', kind: 'note', title: 'Appunti' });
+  const citation = (page: number | null): Citation => ({
+    sourceId: 'bilancio',
+    role: 'opened',
+    atMs: null,
+    quote: 'Costi fermi',
+    charStart: 20,
+    charEnd: 31,
+    page,
+  });
+
+  it('says the page of a PDF, and nothing for a source without pages', () => {
+    expect(citationPage(t, citation(3))).toBe('p. 3');
+    expect(citationPage(it_, citation(3))).toBe('p. 3');
+    expect(citationPage(t, citation(null))).toBeNull();
+  });
+
+  it('names the page in the hint of a chip', () => {
+    expect(citationHint(t, 'Bilancio', pdf, citation(3))).toBe(
+      'Bilancio · opens the quoted passage, page 3',
+    );
+    expect(citationHint(it_, 'Bilancio', pdf, citation(3))).toBe(
+      'Bilancio · apre il passaggio citato, pagina 3',
+    );
+    expect(citationHint(t, 'Appunti', note, citation(null))).toBe(
+      'Appunti · opens the quoted passage',
+    );
+  });
+});
 
 describe('plainQuote', () => {
   it('drops bold, italic, code, strikethrough and heading marks', () => {

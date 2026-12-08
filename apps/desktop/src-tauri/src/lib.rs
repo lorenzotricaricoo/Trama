@@ -632,6 +632,7 @@ pub fn run() {
         .manage(menu::ShellMenu::<tauri::Wry>::default())
         .manage(tray::Panel::default())
         .manage(export::Exporting::default())
+        .manage(notes::PdfReader::of_this_app())
         .invoke_handler(commands!(generate_handler))
         .on_menu_event(|app, event| {
             if event.id() == quit::QUIT_MENU_ID {

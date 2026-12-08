@@ -14,7 +14,7 @@ import {
   type ProjectColor,
 } from './api';
 import type { OpenCitation } from './Citations';
-import { initials } from './format';
+import { citationPage, initials } from './format';
 import './history.css';
 import { COLOR_LABELS, PROJECT_ICONS } from './projectIcons';
 import { useBusyRows } from './useBusyRows';
@@ -354,6 +354,7 @@ function HistoryRow({
                             quote: '',
                             charStart: null,
                             charEnd: null,
+                            page: null,
                           },
                           source,
                         )
@@ -362,7 +363,9 @@ function HistoryRow({
                       <span className="hd-src-name">{sourceName}</span>
                       {at && <span className="hd-ts">{at}</span>}
                       {!at && source.kind !== 'meeting' && citation && (
-                        <span className="hd-ts">{t('history-passage')}</span>
+                        <span className="hd-ts">
+                          {citationPage(t, citation) ?? t('history-passage')}
+                        </span>
                       )}
                     </Button>
                   </>

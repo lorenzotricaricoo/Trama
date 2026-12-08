@@ -318,6 +318,8 @@ pub struct CitationView {
     /// For a note: the stretch quoted, in characters of the version quoted.
     pub char_start: Option<u32>,
     pub char_end: Option<u32>,
+    /// For a document with pages (a PDF): the page the stretch starts on, from 1.
+    pub page: Option<u32>,
 }
 
 /// A decision, an action, a requirement or an open question.
@@ -589,6 +591,8 @@ pub struct Citations {
     segments: HashMap<i64, (Id, i64)>,
     /// Recording note → its meeting and moment.
     notes: HashMap<Id, (Id, i64)>,
+    /// Version of a document with pages → where each page starts.
+    pages: HashMap<Id, Vec<usize>>,
 }
 
 impl Citations {
@@ -628,7 +632,7 @@ impl Citations {
         Ok(())
     }
 
-    /// Reads the sources of these versions, but those already read.
+    /// Reads the sources of these versions, and their pages, but those already read.
     pub fn read_versions(
         &mut self,
         library: &Library,
@@ -641,6 +645,7 @@ impl Citations {
             .into_iter()
             .collect();
         self.sources.extend(library.version_sources(&missing)?);
+        self.pages.extend(library.version_pages(&missing)?);
         Ok(())
     }
 
@@ -672,6 +677,10 @@ impl Citations {
             quote: evidence.quote.clone(),
             char_start: evidence.char_start,
             char_end: evidence.char_end,
+            page: evidence.char_start.and_then(|start| {
+                let starts = self.pages.get(&evidence.version_id)?;
+                crate::storage::page_at(starts, start)
+            }),
         })
     }
 }

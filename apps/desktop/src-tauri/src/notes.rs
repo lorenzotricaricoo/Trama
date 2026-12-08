@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use trama_core::import::{DOCUMENT_EXTENSIONS, ImportReport, NOTE_EXTENSIONS, import_files};
 use trama_core::knowledge::views::SourceRow;
 use trama_core::knowledge::views::search::matched_str;
@@ -447,11 +447,14 @@ pub struct ImportedNotePayload {
     /// `note` or `document`.
     #[cfg_attr(test, specta(type = trama_core::knowledge::views::unions::SourceKind))]
     pub kind: &'static str,
+    /// How many pages of a PDF stayed with no text in them; 0 for anything else.
+    pub empty_pages: u32,
+    /// How many pages of a PDF were read with OCR from their image; 0 for anything else.
+    pub ocr_pages: u32,
 }
 
-/// A file an import left out, by name, with the reason as a code the interface translates:
-/// `unsupported`, `not_text`, `too_large`, `document_too_large`, `too_long`, `encrypted`,
-/// `no_text`, `damaged`, `unreadable`, `duplicate` or `too_many`.
+/// A file an import left out, by name, with the reason as a code the interface translates
+/// (`trama_core::import::SkipReason`).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -486,6 +489,8 @@ fn import_payload(report: &ImportReport) -> ImportPayload {
                 id: note.id.to_string(),
                 title: note.title.clone(),
                 kind: note.kind.as_str(),
+                empty_pages: u32::try_from(note.empty_pages).unwrap_or(u32::MAX),
+                ocr_pages: u32::try_from(note.ocr_pages).unwrap_or(u32::MAX),
             })
             .collect(),
         skipped: report
@@ -499,15 +504,28 @@ fn import_payload(report: &ImportReport) -> ImportPayload {
     }
 }
 
-/// Imports Markdown files as notes: files and folders dropped on the window or chosen with
-/// [`choose_notes_to_import`]. Runs away from the main thread; the library is held only
-/// while each batch is stored.
+/// The program that reads a PDF in a child process: the app's own executable, whose
+/// `main` answers the reader's flag first (`main.rs`). Found once, at start.
+pub struct PdfReader(PathBuf);
+
+impl PdfReader {
+    /// This app's executable. When the system cannot say which it is, the path is empty:
+    /// every PDF is then skipped as one the reader could not read, and the rest imports.
+    pub fn of_this_app() -> Self {
+        Self(tauri::utils::platform::current_exe().unwrap_or_default())
+    }
+}
+
+/// Imports Markdown and text files as notes and Word files and PDFs as documents: files
+/// and folders dropped on the window or chosen with [`choose_notes_to_import`]. Runs away
+/// from the main thread; the library is held only while each batch is stored.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn import_notes(app: AppHandle, paths: Vec<String>) -> CommandResult<ImportPayload> {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    with_core(app, move |_, core| {
-        let report = import_files(&paths, &core.library).inspect_err(|err| {
+    with_core(app, move |app, core| {
+        let reader = app.state::<PdfReader>();
+        let report = import_files(&paths, &core.library, &reader.0).inspect_err(|err| {
             trama_core::diagnostic!("WARN", "cannot import notes: {}", err.code());
         })?;
         trama_core::import::queue_curations(&core.runner, &report);
@@ -841,7 +859,12 @@ mod tests {
         let image = files.path().join("foto.png");
         std::fs::write(&image, "png").unwrap();
         let (_dir, mut library) = test_library();
-        let report = trama_core::import::import_into(&mut library, &[note, image]).unwrap();
+        let report = trama_core::import::import_into(
+            &mut library,
+            &[note, image],
+            std::path::Path::new("no-pdf-reader"),
+        )
+        .unwrap();
         let json = serde_json::to_value(import_payload(&report)).unwrap();
         assert_eq!(json["imported"][0]["title"], "Piano");
         assert_eq!(json["skipped"][0]["name"], "foto.png");

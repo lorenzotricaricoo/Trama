@@ -317,6 +317,26 @@ impl Library {
         .collect())
     }
 
+    /// Where each page starts, in characters, page 1 first, for those of these versions
+    /// that have pages (a PDF's); the others are left out.
+    pub fn version_pages(&self, ids: &[Id]) -> Result<HashMap<Id, Vec<usize>>> {
+        let rows = rows_for(
+            &self.conn,
+            "SELECT version_id, char_start FROM document_page
+             WHERE version_id IN (SELECT value FROM json_each(?1)) ORDER BY version_id, page",
+            ids,
+            |row| Ok((id_column(row, 0)?, row.get::<_, i64>(1)?)),
+        )?;
+        let mut pages: HashMap<Id, Vec<usize>> = HashMap::new();
+        for (version, start) in rows {
+            pages
+                .entry(version)
+                .or_default()
+                .push(usize::try_from(start).unwrap_or_default());
+        }
+        Ok(pages)
+    }
+
     /// The version and the start of each of these transcript segments.
     pub fn segment_starts(&self, ids: &[i64]) -> Result<HashMap<i64, (Id, i64)>> {
         if ids.is_empty() {

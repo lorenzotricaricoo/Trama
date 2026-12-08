@@ -448,10 +448,10 @@ quit-unsaved = A note is not saved yet, so { -brand } stayed open. Quit again wi
 
 import-notes = Import notes…
 import-dialog-title = Import notes and documents
-import-dialog-filter = Markdown, text and Word files
+import-dialog-filter = Markdown, text, Word and PDF files
 # Shown over the window while files are dragged onto it.
 import-drop-title = Drop to import as notes
-import-drop-body = Each Markdown or text file becomes a note, each Word file a document. Folders work too.
+import-drop-body = Each Markdown or text file becomes a note, each Word file or PDF a document. Folders work too.
 # $kind: `note` or `document`.
 import-done-one = Imported “{ $title }”.
 # $list: what arrived, counted (import-count-*); $documents: how many documents.
@@ -469,8 +469,8 @@ import-none = No notes imported.
 # A few file names, then how many others: “a.md, b.md and 3 more”.
 import-files-more = { $names } and { $count } more
 import-skip-unsupported = { $count ->
-    [one] { $files } can't be imported: { -brand } imports Markdown, text and Word (.docx) files.
-   *[other] { $files } can't be imported: { -brand } imports Markdown, text and Word (.docx) files.
+    [one] { $files } can't be imported: { -brand } imports Markdown, text, Word (.docx) and PDF files.
+   *[other] { $files } can't be imported: { -brand } imports Markdown, text, Word (.docx) and PDF files.
 }
 import-skip-not_text = { $count ->
     [one] { $files } isn't text { -brand } can read (UTF-8 or UTF-16).
@@ -499,6 +499,35 @@ import-skip-no_text = { $count ->
 import-skip-damaged = { $count ->
     [one] { $files } is damaged, or isn't really a Word document.
    *[other] { $files } are damaged, or aren't really Word documents.
+}
+import-skip-pdf_damaged = { $count ->
+    [one] { $files } is damaged, or isn't really a PDF.
+   *[other] { $files } are damaged, or aren't really PDFs.
+}
+import-skip-pdf_no_text = { $count ->
+    [one] { $files } has no text in it that could be read, only images of pages.
+   *[other] { $files } have no text in them that could be read, only images of pages.
+}
+import-skip-pdf_no_ocr = { $count ->
+    [one] { $files } is made of scanned pages, and this computer has no text recognition to read them.
+   *[other] { $files } are made of scanned pages, and this computer has no text recognition to read them.
+}
+import-skip-pdf_reader_failed = { $count ->
+    [one] { $files } can't be read: reading it stopped halfway, so the file may be damaged.
+   *[other] { $files } can't be read: reading them stopped halfway, so the files may be damaged.
+}
+import-skip-pdf_timed_out = { $count ->
+    [one] { $files } took too long to read and was left out.
+   *[other] { $files } took too long to read and were left out.
+}
+# After the import notice: a PDF imported with some pages that are only images (scans).
+import-empty-pages = { $count ->
+    [one] One page of “{ $title }” has no text that could be read: the rest was imported.
+   *[other] { $count } pages of “{ $title }” have no text that could be read: the rest was imported.
+}
+import-ocr-pages = { $count ->
+    [one] One page of “{ $title }” was read from its image, so its text may have mistakes.
+   *[other] { $count } pages of “{ $title }” were read from their image, so their text may have mistakes.
 }
 import-skip-unreadable = { $count ->
     [one] { $files } can't be read.

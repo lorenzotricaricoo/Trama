@@ -460,10 +460,10 @@ quit-unsaved = Una nota non è ancora salvata, quindi { -brand } è rimasta aper
 
 import-notes = Importa note…
 import-dialog-title = Importa note e documenti
-import-dialog-filter = File Markdown, di testo e Word
+import-dialog-filter = File Markdown, di testo, Word e PDF
 # Mostrato sopra la finestra mentre ci si trascinano sopra dei file.
 import-drop-title = Rilascia per importare come note
-import-drop-body = Ogni file Markdown o di testo diventa una nota, ogni file Word un documento. Anche le cartelle.
+import-drop-body = Ogni file Markdown o di testo diventa una nota, ogni file Word o PDF un documento. Anche le cartelle.
 # $kind: `note` o `document`.
 import-done-one = { $kind ->
     [document] Importato
@@ -487,8 +487,8 @@ import-none = Nessuna nota importata.
 # Alcuni nomi di file, poi quanti altri: “a.md, b.md e altri 3”.
 import-files-more = { $names } e altri { $count }
 import-skip-unsupported = { $count ->
-    [one] { $files } non si può importare: { -brand } importa file Markdown, di testo e Word (.docx).
-   *[other] { $files } non si possono importare: { -brand } importa file Markdown, di testo e Word (.docx).
+    [one] { $files } non si può importare: { -brand } importa file Markdown, di testo, Word (.docx) e PDF.
+   *[other] { $files } non si possono importare: { -brand } importa file Markdown, di testo, Word (.docx) e PDF.
 }
 import-skip-not_text = { $count ->
     [one] { $files } non è testo che { -brand } sa leggere (UTF-8 o UTF-16).
@@ -517,6 +517,35 @@ import-skip-no_text = { $count ->
 import-skip-damaged = { $count ->
     [one] { $files } è danneggiato, o non è davvero un documento Word.
    *[other] { $files } sono danneggiati, o non sono davvero documenti Word.
+}
+import-skip-pdf_damaged = { $count ->
+    [one] { $files } è danneggiato, o non è davvero un PDF.
+   *[other] { $files } sono danneggiati, o non sono davvero dei PDF.
+}
+import-skip-pdf_no_text = { $count ->
+    [one] { $files } non contiene testo leggibile, solo immagini di pagine.
+   *[other] { $files } non contengono testo leggibile, solo immagini di pagine.
+}
+import-skip-pdf_no_ocr = { $count ->
+    [one] { $files } è fatto di pagine scansionate, e questo computer non ha il riconoscimento del testo per leggerle.
+   *[other] { $files } sono fatti di pagine scansionate, e questo computer non ha il riconoscimento del testo per leggerle.
+}
+import-skip-pdf_reader_failed = { $count ->
+    [one] { $files } non si può leggere: la lettura si è interrotta a metà, il file potrebbe essere danneggiato.
+   *[other] { $files } non si possono leggere: la lettura si è interrotta a metà, i file potrebbero essere danneggiati.
+}
+import-skip-pdf_timed_out = { $count ->
+    [one] { $files } richiedeva troppo tempo per essere letto ed è stato escluso.
+   *[other] { $files } richiedevano troppo tempo per essere letti e sono stati esclusi.
+}
+# Dopo l'avviso dell'importazione: un PDF importato con alcune pagine che sono solo immagini (scansioni).
+import-empty-pages = { $count ->
+    [one] Una pagina di “{ $title }” non ha testo leggibile: il resto è stato importato.
+   *[other] { $count } pagine di “{ $title }” non hanno testo leggibile: il resto è stato importato.
+}
+import-ocr-pages = { $count ->
+    [one] Una pagina di “{ $title }” è stata letta dalla sua immagine, quindi il testo può contenere errori.
+   *[other] { $count } pagine di “{ $title }” sono state lette dalla loro immagine, quindi il testo può contenere errori.
 }
 import-skip-unreadable = { $count ->
     [one] { $files } non si può leggere.

@@ -54,7 +54,7 @@ pub use backlog::{BacklogPause, CuratorBacklog};
 pub use backup::{Backup, BackupReason, BackupSource};
 pub use changes::Fields;
 pub use conversations::*;
-pub use documents::{DOCUMENTS_DIR, DocumentFile, NewDocument, original_path};
+pub use documents::{DOCUMENTS_DIR, DocumentFile, NewDocument, original_path, page_at};
 pub use error::{OpenFailure, RestoreRefusal, Result, SourceBusy, StorageError};
 pub use jobs::*;
 pub use knowledge::*;

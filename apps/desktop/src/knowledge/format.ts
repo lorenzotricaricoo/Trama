@@ -142,9 +142,14 @@ export function projectLists(
   };
 }
 
+/** “p. 3”: the page of a PDF a citation is on; `null` for a source without pages. */
+export function citationPage(t: Translate, citation: Pick<Citation, 'page'>): string | null {
+  return citation.page === null ? null : t('cite-page', { page: citation.page });
+}
+
 /**
  * What a citation opens, for its tooltip: the minute of a meeting, the passage of a note
- * or a document.
+ * or a document, with its page for a PDF.
  */
 export function citationHint(
   t: Translate,
@@ -152,6 +157,8 @@ export function citationHint(
   source: SourceRow | undefined,
   citation: Citation,
 ): string {
+  if (source?.kind === 'document' && citation.page !== null)
+    return t('cite-opens-page', { source: sourceName, page: citation.page });
   if (source?.kind === 'note' || source?.kind === 'document')
     return t('cite-opens-passage', { source: sourceName });
   if (citation.atMs !== null)

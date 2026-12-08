@@ -298,6 +298,9 @@ actions-note-body = Sull'azione «{ $text }». Il curatore ne tiene conto da ora
 cite-label = Citazione { $n }: { $hint }
 cite-opens-at = { $source } · apre al minuto { $at }
 cite-opens-passage = { $source } · apre il passaggio citato
+cite-opens-page = { $source } · apre il passaggio citato, pagina { $page }
+# La pagina di un PDF in cui si trova una citazione, in breve.
+cite-page = p. { $page }
 
 ## Modifiche
 

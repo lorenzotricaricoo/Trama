@@ -124,6 +124,7 @@ const MINE = [
         quote: 'Marta pays it',
         charStart: null,
         charEnd: null,
+        page: null,
       },
     ],
   }),

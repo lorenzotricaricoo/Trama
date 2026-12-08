@@ -54,7 +54,13 @@ fakeCore(
           };
           core.notes.push(note);
           const kind = name.endsWith('.docx') ? 'document' : 'note';
-          result.imported.push({ id: note.id, title: note.title, kind });
+          result.imported.push({
+            id: note.id,
+            title: note.title,
+            kind,
+            emptyPages: 0,
+            ocrPages: 0,
+          });
         }
         return Promise.resolve(result);
       }
@@ -155,12 +161,15 @@ describe('importMessage', () => {
 
   it('says how many notes arrived', () => {
     expect(
-      importMessage(t, { imported: [{ id: 'a', title: 'Piano Q3', kind: 'note' }], skipped: [] }),
+      importMessage(t, {
+        imported: [{ id: 'a', title: 'Piano Q3', kind: 'note', emptyPages: 0, ocrPages: 0 }],
+        skipped: [],
+      }),
     ).toBe('Imported “Piano Q3”.');
     const two: ImportResult = {
       imported: [
-        { id: 'a', title: 'a', kind: 'note' },
-        { id: 'b', title: 'b', kind: 'document' },
+        { id: 'a', title: 'a', kind: 'note', emptyPages: 0, ocrPages: 0 },
+        { id: 'b', title: 'b', kind: 'document', emptyPages: 0, ocrPages: 0 },
       ],
       skipped: [],
     };
@@ -168,8 +177,8 @@ describe('importMessage', () => {
     expect(importMessage(it_, two)).toBe('Importati 1 nota e 1 documento.');
     const notes: ImportResult = {
       imported: [
-        { id: 'a', title: 'a', kind: 'note' },
-        { id: 'b', title: 'b', kind: 'note' },
+        { id: 'a', title: 'a', kind: 'note', emptyPages: 0, ocrPages: 0 },
+        { id: 'b', title: 'b', kind: 'note', emptyPages: 0, ocrPages: 0 },
       ],
       skipped: [],
     };
@@ -177,16 +186,16 @@ describe('importMessage', () => {
     expect(importMessage(it_, notes)).toBe('Importate 2 note.');
     const three: ImportResult = {
       imported: [
-        { id: 'a', title: 'a', kind: 'note' },
-        { id: 'b', title: 'b', kind: 'document' },
-        { id: 'c', title: 'c', kind: 'document' },
+        { id: 'a', title: 'a', kind: 'note', emptyPages: 0, ocrPages: 0 },
+        { id: 'b', title: 'b', kind: 'document', emptyPages: 0, ocrPages: 0 },
+        { id: 'c', title: 'c', kind: 'document', emptyPages: 0, ocrPages: 0 },
       ],
       skipped: [],
     };
     expect(importMessage(t, three)).toBe('Imported 1 note and 2 documents.');
     expect(importMessage(it_, three)).toBe('Importati 1 nota e 2 documenti.');
     const offer: ImportResult = {
-      imported: [{ id: 'd', title: 'Offerta', kind: 'document' }],
+      imported: [{ id: 'd', title: 'Offerta', kind: 'document', emptyPages: 0, ocrPages: 0 }],
       skipped: [],
     };
     expect(importMessage(it_, offer)).toBe('Importato “Offerta”.');
@@ -207,7 +216,7 @@ describe('importMessage', () => {
     expect(importMessage(t, result)).toBe(
       "No notes imported. latin1.md isn't text Trama can read (UTF-8 or UTF-16). " +
         'b.md, c.md and 1 more are larger than 2 MB. ' +
-        "foto.png can't be imported: Trama imports Markdown, text and Word (.docx) files. " +
+        "foto.png can't be imported: Trama imports Markdown, text, Word (.docx) and PDF files. " +
         'a.md is already in Trama.',
     );
     expect(importMessage(it_, result)).toContain('b.md, c.md e altri 1 superano 2 MB.');
@@ -233,6 +242,36 @@ describe('importMessage', () => {
         "Rotto.docx is damaged, or isn't really a Word document.",
     );
     expect(importMessage(it_, result)).toContain('Grande.docx supera 50 MB.');
+  });
+
+  it('says why a PDF was left out, and which pages were read from their image or have no text (#433)', () => {
+    const result: ImportResult = {
+      imported: [
+        { id: 'a', title: 'Bilancio', kind: 'document', emptyPages: 2, ocrPages: 0 },
+        { id: 'b', title: 'Verbale', kind: 'document', emptyPages: 1, ocrPages: 3 },
+      ],
+      skipped: [
+        { name: 'Scansione.pdf', reason: 'pdf_no_text' },
+        { name: 'Foto.pdf', reason: 'pdf_no_ocr' },
+        { name: 'Rotto.pdf', reason: 'pdf_damaged' },
+        { name: 'Strano.pdf', reason: 'pdf_reader_failed' },
+        { name: 'Lento.pdf', reason: 'pdf_timed_out' },
+      ],
+    };
+    // After the sentence of what arrived.
+    expect(importMessage(t, result)).toContain(
+      '2 pages of “Bilancio” have no text that could be read: the rest was imported. ' +
+        '3 pages of “Verbale” were read from their image, so their text may have mistakes. ' +
+        'One page of “Verbale” has no text that could be read: the rest was imported. ' +
+        'Scansione.pdf has no text in it that could be read, only images of pages. ' +
+        'Foto.pdf is made of scanned pages, and this computer has no text recognition to read them. ' +
+        "Rotto.pdf is damaged, or isn't really a PDF. " +
+        "Strano.pdf can't be read: reading it stopped halfway, so the file may be damaged. " +
+        'Lento.pdf took too long to read and was left out.',
+    );
+    expect(importMessage(it_, result)).toContain(
+      'Scansione.pdf non contiene testo leggibile, solo immagini di pagine.',
+    );
   });
 });
 
@@ -271,7 +310,7 @@ describe('Importing Markdown and text files (#57, #433)', () => {
     expect(within(list).getByText('Diario')).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Imported 2 notes. foto.png can't be imported: Trama imports Markdown, text and Word (.docx) files.",
+        "Imported 2 notes. foto.png can't be imported: Trama imports Markdown, text, Word (.docx) and PDF files.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText('Drop to import as notes')).toBeNull();
@@ -303,7 +342,7 @@ describe('Importing Markdown and text files (#57, #433)', () => {
     await waitFor(() => expect(commands('import_notes')).toHaveLength(1));
     expect(commands('choose_notes_to_import')[0]?.args).toEqual({
       title: 'Import notes and documents',
-      filter: 'Markdown, text and Word files',
+      filter: 'Markdown, text, Word and PDF files',
     });
     expect(await screen.findByText('Imported 2 notes.')).toBeInTheDocument();
   });

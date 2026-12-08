@@ -470,6 +470,7 @@ function knowledge(overrides: Partial<SourceKnowledge> = {}): SourceKnowledge {
             quote: 'OAuth it is',
             charStart: null,
             charEnd: null,
+            page: null,
           },
         ],
       },

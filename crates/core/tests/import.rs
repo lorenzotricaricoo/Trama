@@ -29,6 +29,12 @@ fn write(dir: &Path, name: &str, bytes: &[u8], modified_ms: u64) -> PathBuf {
 
 const MAY_2025: u64 = 1_746_000_000_000;
 
+/// No program reads PDFs here: a test harness cannot be its own reader, so importing PDFs
+/// is tested in `pdf_child.rs`.
+fn no_pdf_reader() -> &'static Path {
+    Path::new("no-pdf-reader")
+}
+
 fn reasons(report: &trama_core::import::ImportReport) -> Vec<(String, SkipReason)> {
     report
         .skipped
@@ -49,7 +55,7 @@ fn each_markdown_file_becomes_a_note_with_its_name_text_and_date() {
     let path = write(files.path(), "Piano Q3.md", text.as_bytes(), MAY_2025);
     let (_dir, clock, mut library) = library();
 
-    let report = import_into(&mut library, &[path]).unwrap();
+    let report = import_into(&mut library, &[path], no_pdf_reader()).unwrap();
     assert!(report.skipped.is_empty());
     let note = library.source(report.imported[0].id).unwrap();
     assert_eq!(note.kind, SourceKind::Note);
@@ -92,7 +98,7 @@ fn imported_notes_are_listed_by_date_and_found_by_search() {
         MAY_2025 + 86_400_000,
     );
     let (_dir, _clock, mut library) = library();
-    let report = import_into(&mut library, &[old, new]).unwrap();
+    let report = import_into(&mut library, &[old, new], no_pdf_reader()).unwrap();
     assert_eq!(report.imported.len(), 2);
 
     let listed: Vec<String> = library
@@ -134,6 +140,7 @@ fn files_that_are_not_markdown_text_or_too_big_are_skipped() {
     let report = import_into(
         &mut library,
         &[good, latin1, binary, image, big, at_limit, missing],
+        no_pdf_reader(),
     )
     .unwrap();
     let titles: Vec<&str> = report.imported.iter().map(|i| i.title.as_str()).collect();
@@ -157,10 +164,10 @@ fn the_same_file_imported_again_is_a_duplicate() {
     let files = TempDir::new().unwrap();
     let path = write(files.path(), "Diario.md", b"oggi", MAY_2025);
     let (_dir, _clock, mut library) = library();
-    let first = import_into(&mut library, std::slice::from_ref(&path)).unwrap();
+    let first = import_into(&mut library, std::slice::from_ref(&path), no_pdf_reader()).unwrap();
     assert_eq!(first.imported.len(), 1);
 
-    let again = import_into(&mut library, std::slice::from_ref(&path)).unwrap();
+    let again = import_into(&mut library, std::slice::from_ref(&path), no_pdf_reader()).unwrap();
     assert!(again.imported.is_empty());
     assert_eq!(
         reasons(&again),
@@ -170,7 +177,7 @@ fn the_same_file_imported_again_is_a_duplicate() {
     // Once its text changed, or the note is in the trash, it imports again.
     fs::write(&path, b"oggi e domani").unwrap();
     assert_eq!(
-        import_into(&mut library, std::slice::from_ref(&path))
+        import_into(&mut library, std::slice::from_ref(&path), no_pdf_reader())
             .unwrap()
             .imported
             .len(),
@@ -179,7 +186,10 @@ fn the_same_file_imported_again_is_a_duplicate() {
     library.trash(first.imported[0].id).unwrap();
     fs::write(&path, b"oggi").unwrap();
     assert_eq!(
-        import_into(&mut library, &[path]).unwrap().imported.len(),
+        import_into(&mut library, &[path], no_pdf_reader())
+            .unwrap()
+            .imported
+            .len(),
         1
     );
 }
@@ -224,7 +234,7 @@ fn a_folder_imports_the_markdown_files_inside_it() {
     // The shared library is held only while storing.
     let dir = TempDir::new().unwrap();
     let shared = Arc::new(Mutex::new(Library::open(dir.path()).unwrap()));
-    let report = import_files(&[root], &shared).unwrap();
+    let report = import_files(&[root], &shared, no_pdf_reader()).unwrap();
     assert_eq!(report.imported.len(), 3);
 }
 
@@ -239,11 +249,11 @@ fn text_files_become_notes_too_in_utf8_or_utf16() {
     let mut utf16 = vec![0xff, 0xfe];
     utf16.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
     write(&root, "sub/Offerta.TXT", &utf16, MAY_2025);
-    write(&root, "Contratto.pdf", b"%PDF-1.7", MAY_2025);
+    write(&root, "Foto.png", b"PNG", MAY_2025);
     let slides = write(files.path(), "Slide.pptx", b"PK", MAY_2025);
     let (_dir, _clock, mut library) = library();
 
-    let report = import_into(&mut library, &[root, slides]).unwrap();
+    let report = import_into(&mut library, &[root, slides], no_pdf_reader()).unwrap();
     let titles: Vec<&str> = report.imported.iter().map(|i| i.title.as_str()).collect();
     assert_eq!(titles, ["Fornitori", "Offerta"]);
     for imported in &report.imported {
@@ -252,12 +262,31 @@ fn text_files_become_notes_too_in_utf8_or_utf16() {
         let version = library.current_version(note.id).unwrap().unwrap();
         assert_eq!(version.body.as_deref(), Some(text));
     }
-    // A PDF inside a folder is left alone, as an image is; a file given on its own that
+    // An image inside a folder is left alone; a file given on its own that
     // Trama does not import is said.
     assert_eq!(
         reasons(&report),
         [("Slide.pptx".into(), SkipReason::Unsupported)]
     );
+}
+
+/// A PDF whose reader cannot be started is said, and leaves no copy in the library; the
+/// files beside it import.
+#[test]
+fn a_pdf_with_no_reader_is_skipped_without_a_copy() {
+    let files = TempDir::new().unwrap();
+    let pdf = write(files.path(), "Contratto.pdf", b"%PDF-1.7", MAY_2025);
+    let note = write(files.path(), "Piano.md", b"# Piano", MAY_2025);
+    let (_dir, _clock, mut library) = library();
+
+    let report = import_into(&mut library, &[pdf, note], no_pdf_reader()).unwrap();
+    assert_eq!(report.imported.len(), 1);
+    assert_eq!(
+        reasons(&report),
+        [("Contratto.pdf".into(), SkipReason::PdfReaderFailed)]
+    );
+    let kept = fs::read_dir(library.root().join("documents")).map_or(0, |dir| dir.count());
+    assert_eq!(kept, 0);
 }
 
 /// A Word file built here: its body holds one paragraph per line of `paragraphs`.
@@ -298,7 +327,12 @@ fn a_word_file_becomes_a_document_with_its_original_kept() {
     let broken = write(files.path(), "Rotto.docx", b"PK\x03\x04 rotto", MAY_2025);
     let (_dir, _clock, mut library) = library();
 
-    let report = import_into(&mut library, &[root, protected, empty, broken]).unwrap();
+    let report = import_into(
+        &mut library,
+        &[root, protected, empty, broken],
+        no_pdf_reader(),
+    )
+    .unwrap();
     let mut skipped = reasons(&report);
     skipped.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(
@@ -342,7 +376,7 @@ fn a_word_file_becomes_a_document_with_its_original_kept() {
 
     // The same file under another name is the same document; its copy is not kept twice.
     let again = write(files.path(), "Offerta (copia).docx", &offer, MAY_2025);
-    let report = import_into(&mut library, &[again]).unwrap();
+    let report = import_into(&mut library, &[again], no_pdf_reader()).unwrap();
     assert_eq!(
         reasons(&report),
         [("Offerta (copia).docx".into(), SkipReason::Duplicate)]
@@ -390,12 +424,12 @@ fn an_import_queues_the_curation_of_each_note_it_stored() {
     let plan = write(files.path(), "Plan.md", b"# Plan", MAY_2025);
     let notes = write(files.path(), "Notes.md", b"Notes", MAY_2025);
     let shared = Arc::new(Mutex::new(Library::open(dir.path()).unwrap()));
-    let first = import_files(std::slice::from_ref(&plan), &shared).unwrap();
+    let first = import_files(std::slice::from_ref(&plan), &shared, no_pdf_reader()).unwrap();
     // No handlers: the queued jobs wait, as in a build that cannot run them.
     let runner = trama_core::jobs::Runner::start(Arc::clone(&shared), vec![], Arc::new(NoEvents));
     queue_curations(&runner, &first);
     // The same file again is a duplicate: nothing stored, nothing queued.
-    let again = import_files(&[plan, notes], &shared).unwrap();
+    let again = import_files(&[plan, notes], &shared, no_pdf_reader()).unwrap();
     queue_curations(&runner, &again);
     runner.stop();
     let library = trama_core::jobs::lock(&shared);
@@ -440,7 +474,7 @@ fn a_word_file_is_dated_by_its_properties() {
     let path = write(files.path(), "Verbale.docx", &dated, MAY_2025);
     let (_dir, _clock, mut library) = library();
 
-    let report = import_into(&mut library, &[path]).unwrap();
+    let report = import_into(&mut library, &[path], no_pdf_reader()).unwrap();
     let source = library.source(report.imported[0].id).unwrap();
     assert_eq!(source.occurred_at, 1_710_061_200_000);
 }

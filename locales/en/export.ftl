@@ -30,6 +30,8 @@ export-sources = Sources
 export-you = You
 export-due = due { $date }
 export-decided = decided { $date }
+# The page of a PDF a quote is on.
+export-page = p. { $page }
 export-owner = owner: { $name }
 export-item-kind = { $kind ->
     [decision] Decision

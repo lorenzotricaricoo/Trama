@@ -17,7 +17,15 @@
 //! [`crate::storage::DOCUMENTS_DIR`]; the same file loaded again, found by the hash of its bytes, is a
 //! duplicate whatever its name.
 //!
-//! A folder imports the Markdown, text and Word files inside it, subfolders included;
+//! A PDF (`.pdf`) becomes a document too: its original is kept first, then that copy is
+//! read with [`crate::document::pdf`] in a child process started from the program the
+//! caller names (the app's own executable), so the text, the hash and the kept file all
+//! come from the same bytes even if the user's file changes meanwhile. Where each page
+//! starts is stored with the text. Scanned pages are read with the system's OCR where
+//! there is one; how many were ([`Imported::ocr_pages`]) and how many stayed with no text
+//! ([`Imported::empty_pages`]) is said in the import's result.
+//!
+//! A folder imports the Markdown, text, Word and PDF files inside it, subfolders included;
 //! other files in it are left alone without a message, since a folder of notes often
 //! holds images too.
 
@@ -28,7 +36,7 @@ use std::time::UNIX_EPOCH;
 
 use sha2::{Digest, Sha256};
 
-use crate::document::{ReadError, docx};
+use crate::document::{Limits, ReadError, docx, pdf};
 use crate::jobs::{Runner, SharedLibrary, lock};
 use crate::storage::{
     Id, Library, NewDocument, Source, SourceKind, StorageError, Timestamp, original_path,
@@ -44,14 +52,15 @@ pub const MAX_FILES: usize = 1000;
 
 /// Extensions of the files imported as notes, compared ignoring case: Markdown and plain
 /// text. Both are the user's own writing and stay editable, so they become notes; the
-/// formats someone else wrote (PDF, Word) wait for documents (#433).
+/// formats someone else wrote (Word, PDF) become documents ([`DOCUMENT_EXTENSIONS`]).
 pub const NOTE_EXTENSIONS: &[&str] = &["md", "markdown", "txt", "text"];
 
 /// Extensions of the files imported as documents, compared ignoring case.
-pub const DOCUMENT_EXTENSIONS: &[&str] = &["docx"];
+pub const DOCUMENT_EXTENSIONS: &[&str] = &["docx", "pdf"];
 
-/// Largest document imported, in bytes: a Word file with its pictures can be large while
-/// its text is short. The text read is bounded on its own ([`crate::document::Limits`]).
+/// Largest document imported, in bytes: a Word file or a PDF with its pictures can be
+/// large while its text is short. The text read is bounded on its own
+/// ([`crate::document::Limits`]).
 pub const MAX_DOCUMENT_BYTES: u64 = 50 * 1024 * 1024;
 
 /// Files read and stored together: memory stays bounded however many files arrive.
@@ -81,8 +90,18 @@ pub enum SkipReason {
     Encrypted,
     /// A document with no text in it.
     NoText,
-    /// A document that is damaged, or is not what its extension says.
+    /// A Word document that is damaged, or is not what its extension says.
     Damaged,
+    /// A PDF that is damaged, or is not a PDF.
+    PdfDamaged,
+    /// A PDF with no text in it, only images of pages (a scan).
+    PdfNoText,
+    /// A PDF made only of scanned pages, on a computer with no OCR to read them.
+    PdfNoOcr,
+    /// The PDF reader stopped without an answer: it crashed or ran out of memory.
+    PdfReaderFailed,
+    /// The PDF reader took longer than it may and was stopped.
+    PdfTimedOut,
     /// The file could not be read (missing, no permission).
     Unreadable,
     /// A note with the same title and text already exists.
@@ -103,6 +122,11 @@ impl SkipReason {
             SkipReason::Encrypted => "encrypted",
             SkipReason::NoText => "no_text",
             SkipReason::Damaged => "damaged",
+            SkipReason::PdfDamaged => "pdf_damaged",
+            SkipReason::PdfNoText => "pdf_no_text",
+            SkipReason::PdfNoOcr => "pdf_no_ocr",
+            SkipReason::PdfReaderFailed => "pdf_reader_failed",
+            SkipReason::PdfTimedOut => "pdf_timed_out",
             SkipReason::Unreadable => "unreadable",
             SkipReason::Duplicate => "duplicate",
             SkipReason::TooMany => "too_many",
@@ -119,11 +143,18 @@ pub struct NoteFile {
     pub modified_at: Timestamp,
 }
 
-/// A Word file read and ready to store.
+/// A Word file or a PDF read and ready to store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentFile {
     pub title: String,
     pub text: String,
+    /// Where each page starts in `text`, in characters, page 1 first; empty for a format
+    /// without pages (Word).
+    pub pages: Vec<usize>,
+    /// How many pages stayed with no text in them (a PDF's scans OCR could not read).
+    pub empty_pages: usize,
+    /// How many pages had their text read with OCR from an image of the page (a PDF's).
+    pub ocr_pages: usize,
     pub format: &'static str,
     pub file_name: String,
     pub file_bytes: u64,
@@ -159,6 +190,10 @@ pub struct Imported {
     pub title: String,
     /// A note, or a document.
     pub kind: SourceKind,
+    /// How many pages of a PDF stayed with no text in them: the rest was imported.
+    pub empty_pages: usize,
+    /// How many pages of a PDF were read with OCR from their image, and may have mistakes.
+    pub ocr_pages: usize,
 }
 
 /// A file that was skipped, and why.
@@ -175,26 +210,28 @@ pub struct ImportReport {
     pub skipped: Vec<Skipped>,
 }
 
-/// Whether the path has one of the [`NOTE_EXTENSIONS`].
-pub fn is_note_file(path: &Path) -> bool {
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| {
-            NOTE_EXTENSIONS
+            extensions
                 .iter()
                 .any(|known| ext.eq_ignore_ascii_case(known))
         })
 }
 
+/// Whether the path has one of the [`NOTE_EXTENSIONS`].
+pub fn is_note_file(path: &Path) -> bool {
+    has_extension(path, NOTE_EXTENSIONS)
+}
+
 /// Whether the path has one of the [`DOCUMENT_EXTENSIONS`].
 pub fn is_document_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            DOCUMENT_EXTENSIONS
-                .iter()
-                .any(|known| ext.eq_ignore_ascii_case(known))
-        })
+    has_extension(path, DOCUMENT_EXTENSIONS)
+}
+
+fn is_pdf_file(path: &Path) -> bool {
+    has_extension(path, &["pdf"])
 }
 
 fn is_importable(path: &Path) -> bool {
@@ -320,12 +357,8 @@ fn modified_at(metadata: &fs::Metadata) -> Timestamp {
         .unwrap_or_else(now)
 }
 
-/// Reads a Word file to import: its text, its size and the hash of its bytes, with the
-/// bytes themselves, which become the kept original ([`keep_original`]).
-pub fn read_document_file(path: &Path) -> Result<(DocumentFile, Vec<u8>), SkipReason> {
-    if !is_document_file(path) {
-        return Err(SkipReason::Unsupported);
-    }
+/// The bytes of a document file, at most [`MAX_DOCUMENT_BYTES`], and its metadata.
+fn read_document_bytes(path: &Path) -> Result<(Vec<u8>, fs::Metadata), SkipReason> {
     let file = fs::File::open(path).map_err(|_| SkipReason::Unreadable)?;
     let metadata = file.metadata().map_err(|_| SkipReason::Unreadable)?;
     if !metadata.is_file() {
@@ -341,6 +374,43 @@ pub fn read_document_file(path: &Path) -> Result<(DocumentFile, Vec<u8>), SkipRe
     if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
         return Err(SkipReason::DocumentTooLarge);
     }
+    Ok((bytes, metadata))
+}
+
+/// The facts of a document file read as `bytes`, with no text yet.
+fn document_file(
+    path: &Path,
+    format: &'static str,
+    bytes: &[u8],
+    modified_at: Timestamp,
+) -> DocumentFile {
+    DocumentFile {
+        title: title_of(path),
+        text: String::new(),
+        pages: Vec::new(),
+        empty_pages: 0,
+        ocr_pages: 0,
+        format,
+        file_name: path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        file_bytes: bytes.len() as u64,
+        sha256: Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+        modified_at,
+    }
+}
+
+/// Reads a Word file to import: its text, its size and the hash of its bytes, with the
+/// bytes themselves, which become the kept original ([`keep_original`]).
+pub fn read_document_file(path: &Path) -> Result<(DocumentFile, Vec<u8>), SkipReason> {
+    if !is_document_file(path) || is_pdf_file(path) {
+        return Err(SkipReason::Unsupported);
+    }
+    let (bytes, metadata) = read_document_bytes(path)?;
     let read = docx::read(&bytes).map_err(|err| match err {
         ReadError::Damaged => SkipReason::Damaged,
         ReadError::Encrypted => SkipReason::Encrypted,
@@ -350,24 +420,60 @@ pub fn read_document_file(path: &Path) -> Result<(DocumentFile, Vec<u8>), SkipRe
         // Only the PDF reader says these; the Word reader never does.
         ReadError::Unreadable | ReadError::TimedOut | ReadError::NoOcr => SkipReason::Unreadable,
     })?;
-    let sha256 = Sha256::digest(&bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let file = DocumentFile {
-        title: title_of(path),
-        text: read.text,
-        format: "docx",
-        file_name: path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        file_bytes: bytes.len() as u64,
-        sha256,
-        // The date the document's properties give, else the file's.
-        modified_at: docx::written_at(&bytes).unwrap_or_else(|| modified_at(&metadata)),
-    };
+    // The date the document's properties give, else the file's.
+    let written_at = docx::written_at(&bytes).unwrap_or_else(|| modified_at(&metadata));
+    let mut file = document_file(path, "docx", &bytes, written_at);
+    file.text = read.text;
     Ok((file, bytes))
+}
+
+/// Why a PDF the reader refused is skipped.
+fn pdf_skip_reason(err: ReadError) -> SkipReason {
+    match err {
+        ReadError::Damaged => SkipReason::PdfDamaged,
+        ReadError::Encrypted => SkipReason::Encrypted,
+        ReadError::TooLarge => SkipReason::DocumentTooLarge,
+        ReadError::TooLong => SkipReason::TooLong,
+        ReadError::NoText => SkipReason::PdfNoText,
+        ReadError::NoOcr => SkipReason::PdfNoOcr,
+        ReadError::Unreadable => SkipReason::PdfReaderFailed,
+        ReadError::TimedOut => SkipReason::PdfTimedOut,
+    }
+}
+
+/// Reads a PDF to import. Its bytes are hashed and kept in the library at `root` first;
+/// then the reader started from `pdf_reader` reads that kept copy, so the text comes from
+/// the very bytes whose hash is stored, whatever happens to the user's file meanwhile. A
+/// PDF the reader refuses takes its copy away.
+fn read_pdf_file(
+    root: &Path,
+    path: &Path,
+    pdf_reader: &Path,
+) -> Result<Result<ReadFile, SkipReason>, StorageError> {
+    let (bytes, metadata) = match read_document_bytes(path) {
+        Ok(read) => read,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let file = document_file(path, "pdf", &bytes, modified_at(&metadata));
+    let mut kept = keep_original(root, file, &bytes)?;
+    drop(bytes);
+    let limits = Limits {
+        max_file_bytes: MAX_DOCUMENT_BYTES,
+        ..Limits::default()
+    };
+    match pdf::read_file(pdf_reader, &root.join(&kept.original), limits) {
+        Ok(read) => {
+            kept.file.text = read.text.text;
+            kept.file.pages = read.pages;
+            kept.file.empty_pages = read.empty_pages.len();
+            kept.file.ocr_pages = read.ocr_pages.len();
+            Ok(Ok(ReadFile::Document(kept)))
+        }
+        Err(err) => {
+            discard(root, &ReadFile::Document(kept));
+            Ok(Err(pdf_skip_reason(err)))
+        }
+    }
 }
 
 /// Writes the bytes a document was read from into the library at `root`, under a new id,
@@ -393,9 +499,16 @@ fn document_folder(root: &Path, id: Id) -> PathBuf {
 
 /// Reads a file to import; a document's original is kept in the library at `root` at
 /// once. A failure to write that copy fails the import, as a failure of the library does.
-fn read_file(root: &Path, path: &Path) -> Result<Result<ReadFile, SkipReason>, StorageError> {
+fn read_file(
+    root: &Path,
+    path: &Path,
+    pdf_reader: &Path,
+) -> Result<Result<ReadFile, SkipReason>, StorageError> {
     if !is_document_file(path) {
         return Ok(read_note_file(path).map(ReadFile::Note));
+    }
+    if is_pdf_file(path) {
+        return read_pdf_file(root, path, pdf_reader);
     }
     match read_document_file(path) {
         Ok((file, bytes)) => Ok(Ok(ReadFile::Document(keep_original(root, file, &bytes)?))),
@@ -412,11 +525,17 @@ fn discard(root: &Path, file: &ReadFile) {
 }
 
 /// Stores a file read into `library`: a document's original is already in the library
-/// ([`keep_original`]), only its rows are written here.
+/// ([`keep_original`]), only its rows are written here, with where its pages start.
 fn store_file(library: &mut Library, file: &ReadFile) -> Result<Option<Source>, StorageError> {
-    match file {
-        ReadFile::Note(note) => library.import_note(&note.title, &note.body, note.modified_at),
-        ReadFile::Document(document) => library.import_document(&NewDocument {
+    let document = match file {
+        ReadFile::Note(note) => {
+            return library.import_note(&note.title, &note.body, note.modified_at);
+        }
+        ReadFile::Document(document) => document,
+    };
+    // The text and where its pages start are stored together, or not at all.
+    library.import_document_with_pages(
+        &NewDocument {
             id: document.id,
             title: &document.file.title,
             text: &document.file.text,
@@ -426,8 +545,9 @@ fn store_file(library: &mut Library, file: &ReadFile) -> Result<Option<Source>, 
             sha256: &document.file.sha256,
             original_path: Some(&document.original),
             occurred_at: document.file.modified_at,
-        }),
-    }
+        },
+        &document.file.pages,
+    )
 }
 
 /// The text of a file's bytes, without its byte order mark: UTF-16 when it starts with a
@@ -468,7 +588,9 @@ fn now() -> Timestamp {
         .unwrap_or_default()
 }
 
-/// Imports the files and folders in `paths` as notes into the shared library.
+/// Imports the files and folders in `paths` as notes and documents into the shared
+/// library. A PDF is read in a child process started from `pdf_reader`, an executable
+/// whose `main` calls [`pdf::run_child_if_asked`] first: in the app, its own.
 ///
 /// Files are read without holding the library, a batch at a time, and each batch is
 /// stored while holding it, so other work on the library goes on during a long import.
@@ -477,9 +599,12 @@ fn now() -> Timestamp {
 pub fn import_files(
     paths: &[PathBuf],
     library: &SharedLibrary,
+    pdf_reader: &Path,
 ) -> Result<ImportReport, StorageError> {
     let root = lock(library).root().to_owned();
-    import_with(&root, paths, |files| store_all(&mut lock(library), files))
+    import_with(&root, paths, pdf_reader, |files| {
+        store_all(&mut lock(library), files)
+    })
 }
 
 /// Queues the curation of every note an import stored. Imported notes are sealed, so the
@@ -496,9 +621,13 @@ pub fn queue_curations(runner: &Runner, report: &ImportReport) {
 /// Test support, not used by the app: like [`import_files`], storing the files into an
 /// open library.
 #[doc(hidden)]
-pub fn import_into(library: &mut Library, paths: &[PathBuf]) -> Result<ImportReport, StorageError> {
+pub fn import_into(
+    library: &mut Library,
+    paths: &[PathBuf],
+    pdf_reader: &Path,
+) -> Result<ImportReport, StorageError> {
     let root = library.root().to_owned();
-    import_with(&root, paths, |files| store_all(library, files))
+    import_with(&root, paths, pdf_reader, |files| store_all(library, files))
 }
 
 /// Stores the files in order, stopping at the first failure: one result per file tried.
@@ -521,6 +650,7 @@ fn store_all(
 fn import_with(
     root: &Path,
     paths: &[PathBuf],
+    pdf_reader: &Path,
     mut store: impl FnMut(&[ReadFile]) -> Vec<Result<Option<Source>, StorageError>>,
 ) -> Result<ImportReport, StorageError> {
     let (files, mut skipped) = collect_files(paths);
@@ -529,7 +659,7 @@ fn import_with(
         let mut read = Vec::with_capacity(chunk.len());
         let mut read_paths = Vec::with_capacity(chunk.len());
         for path in chunk {
-            let file = match read_file(root, path) {
+            let file = match read_file(root, path, pdf_reader) {
                 Ok(file) => file,
                 Err(err) => {
                     read.iter().for_each(|file| discard(root, file));
@@ -555,14 +685,24 @@ fn import_with(
                 discard(root, file);
             }
         }
-        for (path, stored) in read_paths.into_iter().zip(stored) {
+        for ((path, file), stored) in read_paths.into_iter().zip(&read).zip(stored) {
             match stored? {
-                Some(source) => report.imported.push(Imported {
-                    path,
-                    id: source.id,
-                    title: source.title,
-                    kind: source.kind,
-                }),
+                Some(source) => {
+                    let (empty_pages, ocr_pages) = match file {
+                        ReadFile::Document(document) => {
+                            (document.file.empty_pages, document.file.ocr_pages)
+                        }
+                        ReadFile::Note(_) => (0, 0),
+                    };
+                    report.imported.push(Imported {
+                        path,
+                        id: source.id,
+                        title: source.title,
+                        kind: source.kind,
+                        empty_pages,
+                        ocr_pages,
+                    });
+                }
                 None => skipped.push(Skipped {
                     path,
                     reason: SkipReason::Duplicate,

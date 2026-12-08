@@ -23,7 +23,7 @@ import {
 } from './api';
 import { ActionRow, useActionHandlers } from './ActionRow';
 import { ItemRow, useItemEdits } from './ItemEdit';
-import { initials, personName, plainQuote } from './format';
+import { citationPage, initials, personName, plainQuote } from './format';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise } from './Tile';
 import { useChangeNotice } from './useChangeNotice';
@@ -217,7 +217,7 @@ export function ExtractedTile({
   );
 }
 
-/** The minute of a quote in a meeting, or a link to the passage of a note. */
+/** The minute of a quote in a meeting, or a link to the passage of a note (its page in a PDF). */
 function CitationJump({
   citation,
   onCite,
@@ -246,7 +246,7 @@ function CitationJump({
       aria-label={t('source-open-passage', { quote: plainQuote(citation.quote, ' ') })}
       onPress={() => onCite(citation)}
     >
-      {t('history-passage')}
+      {citationPage(t, citation) ?? t('history-passage')}
     </Button>
   );
 }

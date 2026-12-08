@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::sources::{insert_version, load_source};
 use super::{Id, Library, Result, Source, Timestamp, VersionOrigin};
@@ -52,6 +52,46 @@ pub fn original_path(id: Id, format: &str) -> String {
     format!("{DOCUMENTS_DIR}/{id}/original.{format}")
 }
 
+/// The page, from 1, that the character `at` of a document's text is on, given where each
+/// page starts ([`Library::document_pages`]); `None` for a text without pages. A page
+/// with no text starts at the blank line before the next page's text, so no passage is
+/// ever put on it.
+pub fn page_at(starts: &[usize], at: u32) -> Option<u32> {
+    if starts.is_empty() {
+        return None;
+    }
+    let at = usize::try_from(at).ok()?;
+    u32::try_from(starts.partition_point(|&start| start <= at).max(1)).ok()
+}
+
+/// Writes where each page of the version `version_id` starts, and the document's page
+/// count, replacing what was there.
+fn write_pages(tx: &Connection, version_id: Id, starts: &[usize]) -> Result<()> {
+    tx.execute(
+        "DELETE FROM document_page WHERE version_id = ?1",
+        [version_id.to_string()],
+    )?;
+    for (index, start) in starts.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO document_page (version_id, page, char_start) VALUES (?1, ?2, ?3)",
+            params![
+                version_id.to_string(),
+                i64::try_from(index + 1).unwrap_or(i64::MAX),
+                i64::try_from(*start).unwrap_or(i64::MAX)
+            ],
+        )?;
+    }
+    tx.execute(
+        "UPDATE document SET page_count = ?2
+         WHERE source_id = (SELECT source_id FROM source_version WHERE id = ?1)",
+        params![
+            version_id.to_string(),
+            (!starts.is_empty()).then(|| i64::try_from(starts.len()).unwrap_or(i64::MAX))
+        ],
+    )?;
+    Ok(())
+}
+
 impl Library {
     /// The folder, relative to the library, that holds the kept original of the document
     /// `id`; deleting the document for good deletes it ([`Library::purge_trash`]).
@@ -64,6 +104,17 @@ impl Library {
     /// the same hash is the same file loaded again: nothing is stored and `None` is
     /// returned.
     pub fn import_document(&mut self, document: &NewDocument) -> Result<Option<Source>> {
+        self.import_document_with_pages(document, &[])
+    }
+
+    /// Stores a document as [`Library::import_document`] does, with where each page of its
+    /// text starts ([`Library::set_document_pages`]), all or nothing: a document is never
+    /// stored without the pages its reader found.
+    pub fn import_document_with_pages(
+        &mut self,
+        document: &NewDocument,
+        pages: &[usize],
+    ) -> Result<Option<Source>> {
         let now = self.now();
         let tx = self.conn.savepoint()?;
         let existing: Option<String> = tx
@@ -113,6 +164,9 @@ impl Library {
                 now
             ],
         )?;
+        if !pages.is_empty() {
+            write_pages(&tx, version.id, pages)?;
+        }
         tx.commit()?;
         load_source(&self.conn, document.id).map(Some)
     }
@@ -122,28 +176,7 @@ impl Library {
     /// knows its pages; a Word document has none.
     pub fn set_document_pages(&mut self, version_id: Id, starts: &[usize]) -> Result<()> {
         let tx = self.conn.savepoint()?;
-        tx.execute(
-            "DELETE FROM document_page WHERE version_id = ?1",
-            [version_id.to_string()],
-        )?;
-        for (index, start) in starts.iter().enumerate() {
-            tx.execute(
-                "INSERT INTO document_page (version_id, page, char_start) VALUES (?1, ?2, ?3)",
-                params![
-                    version_id.to_string(),
-                    i64::try_from(index + 1).unwrap_or(i64::MAX),
-                    i64::try_from(*start).unwrap_or(i64::MAX)
-                ],
-            )?;
-        }
-        tx.execute(
-            "UPDATE document SET page_count = ?2
-             WHERE source_id = (SELECT source_id FROM source_version WHERE id = ?1)",
-            params![
-                version_id.to_string(),
-                (!starts.is_empty()).then(|| i64::try_from(starts.len()).unwrap_or(i64::MAX))
-            ],
-        )?;
+        write_pages(&tx, version_id, starts)?;
         tx.commit()?;
         Ok(())
     }

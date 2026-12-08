@@ -1,4 +1,5 @@
-//! The PDF reader with real child processes (`document::pdf`).
+//! The PDF reader with real child processes (`document::pdf`), and the import of PDFs
+//! that uses it (`import`).
 //!
 //! This test binary is its own child: started with the reader's flag it calls
 //! `run_child_if_asked`, as the app's `main` does, so the tests read files exactly as the
@@ -27,6 +28,8 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use trama_core::document::pdf::{self, CHILD_FLAG, OcrOutcome, PdfText};
 use trama_core::document::{Limits, ReadError};
+use trama_core::import::{ImportReport, SkipReason, import_into};
+use trama_core::storage::{Library, SourceKind};
 use unicode_normalization::UnicodeNormalization;
 
 fn main() {
@@ -82,6 +85,22 @@ fn main() {
         (
             "an_announcement_cannot_buy_unbounded_time",
             an_announcement_cannot_buy_unbounded_time,
+        ),
+        (
+            "a_pdf_becomes_a_document_with_its_pages",
+            a_pdf_becomes_a_document_with_its_pages,
+        ),
+        (
+            "a_pdf_that_cannot_be_read_says_why_and_leaves_no_copy",
+            a_pdf_that_cannot_be_read_says_why_and_leaves_no_copy,
+        ),
+        (
+            "the_reader_reads_the_kept_copy",
+            the_reader_reads_the_kept_copy,
+        ),
+        (
+            "an_import_says_which_pages_were_read_from_their_image",
+            an_import_says_which_pages_were_read_from_their_image,
         ),
         ("samples", samples),
     ];
@@ -574,6 +593,128 @@ fn an_announcement_cannot_buy_unbounded_time() {
         "{:?}",
         started.elapsed()
     );
+}
+
+// ---- importing PDFs ---------------------------------------------------------------------
+
+fn import(library: &mut Library, paths: &[PathBuf]) -> ImportReport {
+    let program = std::env::current_exe().unwrap();
+    import_into(library, paths, &program).unwrap()
+}
+
+fn kept_folders(library: &Library) -> usize {
+    std::fs::read_dir(library.root().join("documents"))
+        .map(|entries| entries.count())
+        .unwrap_or(0)
+}
+
+fn a_pdf_becomes_a_document_with_its_pages() {
+    let files = TempDir::new().unwrap();
+    let bytes = minutes();
+    let path = write(&files, "Verbale.pdf", &bytes);
+    let dir = TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+
+    let report = import(&mut library, std::slice::from_ref(&path));
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let imported = &report.imported[0];
+    assert_eq!(imported.kind, SourceKind::Document);
+    assert_eq!(imported.title, "Verbale");
+    // Page 2 is an image: the document is imported, and the import says so.
+    assert_eq!(imported.empty_pages, 1);
+
+    let file = library.document_file(imported.id).unwrap().unwrap();
+    assert_eq!(file.format, "pdf");
+    assert_eq!(file.file_name, "Verbale.pdf");
+    assert_eq!(file.page_count, Some(3));
+    let kept = file.original_path.unwrap();
+    assert_eq!(kept, format!("documents/{}/original.pdf", imported.id));
+    assert_eq!(std::fs::read(library.root().join(&kept)).unwrap(), bytes);
+
+    let version = library.current_version(imported.id).unwrap().unwrap();
+    assert!(version.is_sealed());
+    let text = version.body.unwrap();
+    assert!(text.contains("Perché la città è così vicina"), "{text}");
+    let pages = library.document_pages(version.id).unwrap();
+    assert_eq!(pages.len(), 3);
+    let at = |start: usize| -> String { text.chars().skip(start).take(7).collect() };
+    assert_eq!(at(pages[0]), "Verbale");
+    assert_eq!(at(pages[2]), "Azioni ");
+
+    // The same file under another name is the same document; its copy is not kept twice.
+    let again = write(&files, "Verbale (copia).pdf", &bytes);
+    let report = import(&mut library, &[again]);
+    assert_eq!(report.skipped[0].reason, SkipReason::Duplicate);
+    assert_eq!(kept_folders(&library), 1);
+}
+
+fn a_pdf_that_cannot_be_read_says_why_and_leaves_no_copy() {
+    let files = TempDir::new().unwrap();
+    let scanned = write(
+        &files,
+        "Scansione.pdf",
+        &document(&[Page::Image, Page::Image]),
+    );
+    let whole = minutes();
+    let cut = write(&files, "Troncato.pdf", &whole[..whole.len() * 6 / 10]);
+    let protected = files.path().join("Protetto.pdf");
+    std::fs::copy(fixture("user-password.pdf"), &protected).unwrap();
+    let dir = TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+
+    let report = import(&mut library, &[scanned, cut, protected]);
+    assert!(report.imported.is_empty());
+    let reasons: Vec<SkipReason> = report.skipped.iter().map(|file| file.reason).collect();
+    // Blank scans: OCR finds nothing on them, or there is no OCR to read them with.
+    assert!(
+        matches!(reasons[0], SkipReason::PdfNoText | SkipReason::PdfNoOcr),
+        "{reasons:?}"
+    );
+    if cfg!(not(windows)) {
+        assert_eq!(reasons[0], SkipReason::PdfNoOcr);
+    }
+    assert_eq!(
+        reasons[1..],
+        [SkipReason::PdfDamaged, SkipReason::Encrypted]
+    );
+    assert_eq!(kept_folders(&library), 0);
+}
+
+/// The child is given the copy kept in the library, never the user's file, so the text
+/// comes from the bytes whose hash is stored even if the file changes meanwhile. A file
+/// named `crash.pdf` makes this runner's child crash (`misbehave`); the copy is named
+/// `original.pdf`, so it is read.
+fn the_reader_reads_the_kept_copy() {
+    let files = TempDir::new().unwrap();
+    let path = write(&files, "crash.pdf", &minutes());
+    let dir = TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+
+    let report = import(&mut library, &[path]);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    assert_eq!(report.imported.len(), 1);
+}
+
+/// `scanned.pdf` is a page of text and two scans: with OCR both scans are read from their
+/// image, without it they stay with no text, and either way the document is imported.
+fn an_import_says_which_pages_were_read_from_their_image() {
+    let ocr = ocr_here(&read(&fixture("scanned.pdf"), Limits::default()).unwrap());
+    let files = TempDir::new().unwrap();
+    let path = files.path().join("Allegati.pdf");
+    std::fs::copy(fixture("scanned.pdf"), &path).unwrap();
+    let dir = TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+
+    let report = import(&mut library, &[path]);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let imported = &report.imported[0];
+    if ocr {
+        assert_eq!((imported.ocr_pages, imported.empty_pages), (2, 0));
+    } else {
+        assert_eq!((imported.ocr_pages, imported.empty_pages), (0, 2));
+    }
+    let version = library.current_version(imported.id).unwrap().unwrap();
+    assert_eq!(library.document_pages(version.id).unwrap().len(), 3);
 }
 
 // ---- the samples' scores ----------------------------------------------------------------

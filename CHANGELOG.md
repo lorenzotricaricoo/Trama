@@ -45,6 +45,17 @@ backup: 0.2.7 can no longer open it.
   *Open the original*; Sources has a *Documents* filter, and a citation opens the document
   at its passage. Deleted for good, it takes its copy of the file with it. The export of
   the library holds each document's text, with the copy of its file beside it.
+  at its passage. Deleted for good, it takes its copy of the file with it.
+- PDFs can be imported as documents, as Word files are
+  ([#433](https://github.com/lorenzotricaricoo/Trama/issues/433)). Drop a `.pdf` on the
+  window, or choose it with *Import notes…*: Trama reads its text page by page, keeps a copy
+  of the file, and the curator reads it. Its page says how many pages it has, and a citation
+  of it says the page it is on ("p. 3"), in the curator's column, on project and person
+  pages, in Ask's sources and in the document's exported file. Scanned pages are read from
+  their image with the text recognition of Windows, up to 50 per file, and the notice says
+  how many were, and how many stayed with no text. A PDF with a password, damaged, too slow
+  to read or with no text that could be read says so, and so does a scan on a computer with
+  no text recognition.
 
 - You can choose how much a model reasons before it answers
   ([#415](https://github.com/lorenzotricaricoo/Trama/issues/415)). In *Settings › Providers

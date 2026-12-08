@@ -267,6 +267,9 @@ actions-note-body = About the action “{ $text }”. The curator takes it into 
 cite-label = Citation { $n }: { $hint }
 cite-opens-at = { $source } · opens at { $at }
 cite-opens-passage = { $source } · opens the quoted passage
+cite-opens-page = { $source } · opens the quoted passage, page { $page }
+# The page of a PDF a quote is on, short.
+cite-page = p. { $page }
 
 ## Changes
 

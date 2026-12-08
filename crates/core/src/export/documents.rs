@@ -58,6 +58,8 @@ pub struct QuoteDoc {
     pub text: String,
     /// For a meeting: where it is said.
     pub at_ms: Option<i64>,
+    /// For a document with pages (a PDF): the page it is on, from 1.
+    pub page: Option<u32>,
 }
 
 /// An item the curator took from a source, with its quotes from that source.
@@ -273,6 +275,7 @@ fn item_doc(item: &ItemView, people: &HashMap<String, PersonView>) -> ItemDoc {
             .map(|citation| QuoteDoc {
                 text: citation.quote.clone(),
                 at_ms: citation.at_ms,
+                page: citation.page,
             })
             .collect(),
     }
