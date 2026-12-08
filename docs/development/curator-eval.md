@@ -23,13 +23,17 @@ On top of that the summary shows:
 
 - **threshold**: with the threshold of each model in
   [`thresholds.json`](../../evals/curator/thresholds.json) (0.8 calibrated for
-  `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5`, 0.9 for every other model;
-  a trailing `*` that a gateway adds to an id is ignored), the share of items, assignments
-  and links at or above it, and their precision. The app records every item whatever its
-  confidence, makes assignments and links at or above the threshold, asks about an
-  assignment below it and makes no link below it
-  ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.md)). The values come
-  from the [calibration record](../adr/0009-curator-pipeline.md#calibration-record);
+  `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5`, 0.9 for every other
+  model; a trailing `*` that a gateway adds to an id is ignored), the share of items,
+  assignments and links at or above it, and how right they are (their precision). The
+  app records every item whatever its confidence, makes assignments at or above the
+  threshold and asks about one below it
+  ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.md)). It makes a
+  link when the link's own confidence is at or above the threshold and its new item's
+  is at or above 0.4 (#373); the linking row here counts the link's confidence alone,
+  and the Rust curator's linking line gives the item's as `item_confidence`. The values
+  come from the runs in the
+  [calibration record](../adr/0009-curator-pipeline.md#calibration-record);
 - **recorded items** (#177): per model and per repeat, summed over the sources, how many
   items are recorded (the decisions, actions, requirements and open questions the filter
   kept; people are not items), how many are right (strict match), the same two numbers for
@@ -58,7 +62,10 @@ and actions the curator kept, after the fold and the copies step, with the same 
 items, and a link counts when the recorded item matches the truth item that should be
 linked. That one includes the extraction's errors (an item it missed loses its link), and
 is the one that says how the app links a long meeting. The summary's table says which of
-the two it holds (**Input**). Matching extracted items to known ones by name, alias and
+the two it holds (**Input**). In the Rust curator's line, a closed action with no named
+owner that the filter dropped is given to the step too, as the app gives it (#373): it
+can only close a known action, a link on it counts as the truth item it matched before the
+filter, and it is never a recorded item. Matching extracted items to known ones by name, alias and
 full-text search, before the call, is the app's job and is not measured here.
 
 Not measured yet: matching people to known people, and the evidence check (quotes are
@@ -467,9 +474,11 @@ versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
   parts is where they differ most. No call is made when the source has no known item or no
   recorded item of a kind the known items have, as in the app. The `linking` line has
   `input: "recorded"`, `parsed.links` (`new_id` as `<type>:<index>` in the extraction
-  line, `known_id` the truth's id, `relation`, `confidence`, `reason`: the relation the
-  app records, an action said done closes and one still open updates), `new` (the kept
-  decisions and actions it looked at), `known`, `known_left_out`, and its own tokens, cost
+  line, `known_id` the truth's id, `relation`, `confidence`, `item_confidence` (the new
+  item's, #373), `reason`: the relation the app records, an action said done closes and
+  one still open updates), `new` (the kept decisions and actions it looked at, and the
+  closed actions with no owner the filter dropped, which only close), `known`,
+  `known_left_out`, and its own tokens, cost
   and time, counted in the run's cost and its budget. A failed call has `ok` false and its
   `error`; a source that failed before has a failed linking line too, so its expected links
   count as missed. `score` matches each recorded item to the truth, as for the recorded
@@ -482,8 +491,10 @@ versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
   links an item of the source to: probably a link on a copy; read S25's, where recap copies
   are the largest class of wrong items). Precision and recall are not changed by it.
   The precision and recall are over **every** link the model proposed, while the app makes
-  only those at or above the review threshold (`apply.rs`; a link below it is not made):
-  the confidence table (**Threshold**, linking) is where to read what the app would do.
+  only those whose own confidence is at or above the review threshold and whose new item's
+  is at or above 0.4 (`thresholds::link_applies_on_its_own`, #373; any other link is not
+  made): the confidence table (**Threshold**, linking) counts the link's confidence alone,
+  and `item_confidence` in the line says which of those links the floor would stop.
   **Resuming**: a source is done when its extraction is recorded and, with linking on,
   its last `linking` line is ok. One whose linking failed (an error, or the budget cap
   reached before its request) or was left out by the earlier run (`--no-linking`) is run

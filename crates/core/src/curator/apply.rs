@@ -7,10 +7,14 @@
 //! - a new **item** (decision, action, requirement, open question) the filter kept is
 //!   applied on its own with its confidence and its quote, whatever the confidence;
 //! - **closing** a known action, **updating** it or **replacing** a known decision is
-//!   applied on its own at or above the review threshold of the model
-//!   ([`super::thresholds`]). Below it the link is not made: nothing that exists changes,
-//!   and the new item is recorded next to the known one (a replacing decision is recorded
-//!   anyway, the older one stays in force);
+//!   applied on its own when the link's own confidence is at or above the review
+//!   threshold of the model and the new item's is at or above a floor
+//!   ([`super::thresholds::link_applies_on_its_own`], #373); the change records the
+//!   link's confidence. Otherwise the link is not made: nothing that exists changes, and
+//!   the new item is recorded next to the known one (a replacing decision is recorded
+//!   anyway, the older one stays in force). A closed action with no named owner that the
+//!   filter dropped only closes ([`ProposedItem::closes_only`]): when its link is not
+//!   made it stays dropped and nothing is recorded;
 //! - an **assignment** to a known project at or above the threshold is applied on its
 //!   own, one below it becomes a doubt;
 //! - a **new project** is always a doubt, never created on its own;
@@ -73,7 +77,7 @@ use serde_json::Value;
 
 use super::fold::{self, Facts};
 use super::linking::{KnownItem, Link, Relation};
-use super::thresholds::{ReviewKind, applies_on_its_own};
+use super::thresholds::{ReviewKind, applies_on_its_own, link_applies_on_its_own};
 use super::{
     Curation, Evidence, Owner, ProposedItem, SourceText, SourceType, evidence, fold_name, labels,
 };
@@ -1935,9 +1939,13 @@ impl<'a, 'l> Applier<'a, 'l> {
         let mut links: HashMap<usize, &Link> =
             input.links.iter().map(|l| (l.candidate, l)).collect();
         // The closings and updates of known items first: one that is not made leaves its
-        // item unlinked, a new item like the others (ADR 0010).
+        // item unlinked, a new item like the others (ADR 0010). A closed action with no
+        // owner the filter dropped only closes: unlinked, it stays dropped (#373).
         for (index, item) in input.curation.candidates.iter().enumerate() {
-            let Some(&link) = links.get(&index).filter(|_| item.kept()) else {
+            let Some(&link) = links
+                .get(&index)
+                .filter(|_| item.kept() || item.closes_only())
+            else {
                 continue;
             };
             let made = match link.relation {
@@ -2477,25 +2485,29 @@ impl<'a, 'l> Applier<'a, 'l> {
     }
 
     /// Makes a link to a known item (closing it, updating it, replacing it) on its own
-    /// when its `confidence` is at or above the threshold of `review`, the user did not
-    /// refuse it nor may have (an answer about the source, a declined doubt), and the
-    /// source's assignment to the item's project is not itself a doubt (`assigned`).
+    /// when the link's own confidence is at or above the threshold of `review` and the
+    /// new item's is at or above the floor ([`link_applies_on_its_own`], #373), the user
+    /// did not refuse it nor may have (an answer about the source, a declined doubt), and
+    /// the source's assignment to the item's project is not itself a doubt (`assigned`).
     /// Returns whether the link is settled: made, or refused (the user's "no" recorded
     /// the new item). Otherwise it is not made and nothing that exists changes; the
-    /// caller records the new item (ADR 0010). Nothing is asked.
+    /// caller records the new item (ADR 0010), or drops one that only closes. Nothing is
+    /// asked.
     fn make_link(
         &mut self,
         kind: DoubtKind,
         review: ReviewKind,
-        confidence: f64,
+        link: &Link,
+        item: &ProposedItem,
         change: NewChange,
-        said: &Evidence,
         assigned: bool,
     ) -> Result<bool> {
-        Ok(match self.verdict(kind, &change, Some(said)) {
+        let sure =
+            link_applies_on_its_own(self.input.model, review, link.confidence, item.confidence);
+        Ok(match self.verdict(kind, &change, Some(&item.evidence)) {
             Verdict::Refused => true,
             Verdict::Ask => false,
-            Verdict::Free if assigned && self.on_its_own(review, confidence) => {
+            Verdict::Free if assigned && sure => {
                 self.apply(change)?;
                 true
             }
@@ -2505,24 +2517,48 @@ impl<'a, 'l> Applier<'a, 'l> {
 
     /// Closes a known action that a new one says is done. Returns whether the link is
     /// settled ([`Self::make_link`]); when it is not, [`Self::items`] records the new
-    /// item instead.
+    /// item instead, or drops one that only closes.
+    ///
+    /// The closing, an update and a replacement record the link's confidence (#373): it is
+    /// what decided the change, while the item's only had to reach the floor. Recording
+    /// the lower of the two would say the curator made a change on its own below the
+    /// threshold. The new item's confidence stays on its own creation, when it is recorded,
+    /// and that creation is what makes an item less certain ([`super::confidence`]): a
+    /// closing never makes the known action more or less certain.
     fn close(&mut self, plan: &Plan, item: &ProposedItem, link: &Link) -> Result<bool> {
         let input = self.input;
         let known = &input.known[link.known];
-        let confidence = link.confidence.min(item.confidence);
         let mut change = self.by_this_run(
             NewChange::close(Actor::Curator, known.id, ItemState::Done)
                 .with_evidence(vec![self.evidence(&item.evidence, EvidenceRole::Closed)]),
-            confidence,
+            link.confidence,
         );
         let dependency = self.known_dependency(plan, known);
         change.depends_on_id = dependency.unwrap_or(None);
+        // An action the user opened again stays open: the change API leaves alone the
+        // state they set last, and the quote alone would show the action closed here while
+        // it is open. So a closing that would not close writes nothing, and is settled
+        // (#373): the source that closed the action, read again, does not close it again.
+        let sure = link_applies_on_its_own(
+            input.model,
+            ReviewKind::CloseAction,
+            link.confidence,
+            item.confidence,
+        );
+        if sure
+            && dependency.is_ok()
+            && let ChangeOutcome::Applied(preview) = self.library.preview_change(change.clone())?
+            && !preview.after.contains_key("state")
+        {
+            self.report.refused += 1;
+            return Ok(true);
+        }
         self.make_link(
             DoubtKind::CloseAction,
             ReviewKind::CloseAction,
-            confidence,
+            link,
+            item,
             change,
-            &item.evidence,
             dependency.is_ok(),
         )
     }
@@ -2534,7 +2570,6 @@ impl<'a, 'l> Applier<'a, 'l> {
     fn update(&mut self, plan: &Plan, item: &ProposedItem, link: &Link) -> Result<bool> {
         let input = self.input;
         let known = &input.known[link.known];
-        let confidence = link.confidence.min(item.confidence);
         let mut after = Fields::new();
         if fold_name(&item.text) != fold_name(&known.text) {
             after.insert("text".into(), item.text.as_str().into());
@@ -2559,16 +2594,16 @@ impl<'a, 'l> Applier<'a, 'l> {
         let mut change = self.by_this_run(
             NewChange::update(Actor::Curator, TargetKind::Item, known.id, after)
                 .with_evidence(quotes),
-            confidence,
+            link.confidence,
         );
         let dependency = self.known_dependency(plan, known);
         change.depends_on_id = dependency.unwrap_or(None);
         self.make_link(
             DoubtKind::Item,
             ReviewKind::UpdateAction,
-            confidence,
+            link,
+            item,
             change,
-            &item.evidence,
             dependency.is_ok(),
         )
     }
@@ -2598,7 +2633,6 @@ impl<'a, 'l> Applier<'a, 'l> {
         new_id: Id,
     ) -> NewChange {
         let known = &self.input.known[link.known];
-        let confidence = link.confidence.min(item.confidence);
         let after = fields([
             ("state", Value::from(ItemState::Replaced.as_str())),
             ("replaced_by_id", Value::from(new_id.to_string())),
@@ -2606,7 +2640,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         let mut change = self.by_this_run(
             NewChange::update(Actor::Curator, TargetKind::Item, known.id, after)
                 .with_evidence(vec![self.evidence(&item.evidence, EvidenceRole::Closed)]),
-            confidence,
+            link.confidence,
         );
         change.depends_on_id = self.known_dependency(plan, known).unwrap_or(None);
         change
@@ -2624,7 +2658,6 @@ impl<'a, 'l> Applier<'a, 'l> {
         created: Option<Id>,
     ) -> Result<()> {
         let known = &self.input.known[link.known];
-        let confidence = link.confidence.min(item.confidence);
         let mut change = self.replace_change(plan, item, link, new_id);
         if created.is_some() {
             change.depends_on_id = created;
@@ -2633,9 +2666,9 @@ impl<'a, 'l> Applier<'a, 'l> {
         self.make_link(
             DoubtKind::ReplaceDecision,
             ReviewKind::ReplaceDecision,
-            confidence,
+            link,
+            item,
             change,
-            &item.evidence,
             assigned,
         )?;
         Ok(())

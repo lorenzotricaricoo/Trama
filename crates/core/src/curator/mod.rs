@@ -8,9 +8,10 @@
 //!    with a verbatim evidence quote, a confidence and, when the source has more than
 //!    one project, the project it is about.
 //! 3. **Filter**: a second pass on actions (an owner and a commitment) and requirements
-//!    (a stated need); the candidates it rejects are dropped. A part with more
-//!    candidates than one reply can judge ([`VERDICT_TOKENS`]) is judged in several
-//!    requests.
+//!    (a stated need); the candidates it rejects are dropped, except a closed action
+//!    with no named owner, which may still close a known action
+//!    ([`ProposedItem::closes_only`], #373). A part with more candidates than one reply
+//!    can judge ([`VERDICT_TOKENS`]) is judged in several requests.
 //!
 //! After the filter, the copies a long source produces across its parts (a recap, a
 //! rewording, the same fact as two kinds) are folded into one item, with no model call
@@ -18,8 +19,9 @@
 //! code checks each before folding it ([`copies`]). Then [`linking`] finds the new actions that close or update a known
 //! open action and the new decisions that replace a known one (step 4), and [`apply`]
 //! writes it all
-//! through the change API (step 5): items whatever their confidence, links and
-//! assignments when they reach the review threshold of the model ([`thresholds`]). The
+//! through the change API (step 5): items whatever their confidence, assignments when
+//! they reach the review threshold of the model ([`thresholds`]), and links when their
+//! own confidence reaches it and their new item's reaches a floor (#373). The
 //! user is asked only about people and projects (ADR 0010). The [`job`] runs the whole
 //! pipeline as the `curate` job.
 //!
@@ -350,6 +352,25 @@ impl ProposedItem {
     /// Whether the filter kept it (items it does not check are always kept).
     pub fn kept(&self) -> bool {
         self.verdict.as_ref().is_none_or(|v| v.keep)
+    }
+
+    /// A closed action with no named owner that the filter dropped (#273, #373). Its only
+    /// use is to close a known action, which has its owner, so the linking step looks at
+    /// it, and it can only close there. When that link is made the known action is closed;
+    /// otherwise it stays dropped, as the filter said, and is never recorded as an item of
+    /// its own. An open action with no owner that the filter dropped stays dropped.
+    pub fn closes_only(&self) -> bool {
+        self.kind == ItemKind::Action
+            && self.state == ItemState::Done
+            && self.owner.is_none()
+            && !self.kept()
+    }
+
+    /// Whether the linking step looks at it: a kept decision or action, or an action that
+    /// [only closes](Self::closes_only).
+    pub fn linkable(&self) -> bool {
+        (self.kept() && matches!(self.kind, ItemKind::Decision | ItemKind::Action))
+            || self.closes_only()
     }
 }
 

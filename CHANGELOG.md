@@ -94,6 +94,18 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Fixed
 
+- Actions that a later meeting says are done are now closed, and decisions a later
+  meeting changes are now marked replaced
+  ([#373](https://github.com/lorenzotricaricoo/Trama/issues/373)). Until now the curator
+  almost never did either on real meetings: it needed to be very sure of both the link and
+  the sentence, so each meeting added a second item next to the old one. It now goes by
+  how sure it is that the new sentence is about that action or decision, as long as it is
+  fairly sure the sentence was said. A meeting that says something is done without saying
+  who did it ("the kits arrived") can now close the action too; if the curator is not sure
+  which action it closes, it records nothing, as before. Every such change is in the
+  item's history, names the meeting it came from, and can be undone; an action you open
+  again stays open. Not yet measured on real meetings with a paid model.
+
 - When your library can't be opened, Trama now says why and what to do, and never starts
   working in another library without telling you
   ([#368](https://github.com/lorenzotricaricoo/Trama/issues/368)). Until now every

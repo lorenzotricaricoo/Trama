@@ -8,6 +8,10 @@
 //! a decision, ids must exist, and each item is linked at most once (the most confident
 //! link wins).
 //!
+//! Besides the kept decisions and actions, the step gets the closed actions with no named
+//! owner that the filter dropped ([`ProposedItem::closes_only`], #373): they can only
+//! close a known action, and never take one from a kept item.
+//!
 //! When there are too many items for one request, the known items kept are the most
 //! recent ones, and the new items are sent in several requests: as many as fit the
 //! context, and no more than the reply can link within its output limit
@@ -86,15 +90,14 @@ pub struct Linked {
     pub known_left_out: usize,
 }
 
-/// The new items the linking step looks at: kept decisions and actions.
+/// The new items the linking step looks at: kept decisions and actions, and the closed
+/// actions with no named owner that the filter dropped ([`ProposedItem::linkable`], #373).
 fn linkable(curation: &Curation) -> Vec<usize> {
     curation
         .candidates
         .iter()
         .enumerate()
-        .filter(|(_, item)| {
-            item.kept() && matches!(item.kind, ItemKind::Decision | ItemKind::Action)
-        })
+        .filter(|(_, item)| item.linkable())
         .map(|(index, _)| index)
         .collect()
 }
@@ -232,7 +235,9 @@ pub fn link(
         links.extend(request.links(&chunk, OutputLimit::new(output), 0)?);
     }
     Ok(Linked {
-        links: at_most_once(links),
+        links: at_most_once(links, |candidate| {
+            curation.candidates[candidate].closes_only()
+        }),
         known_left_out,
     })
 }
@@ -384,9 +389,16 @@ fn check(
     })
 }
 
-/// Each new item and each known item in at most one link, the most confident first.
-fn at_most_once(mut links: Vec<Link>) -> Vec<Link> {
-    links.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+/// Each new item and each known item in at most one link, the most confident first. A
+/// candidate that [only closes](ProposedItem::closes_only) never takes a known item from a
+/// kept one, whatever their confidences: its closing may not be made, and the kept item
+/// would have lost its link for nothing.
+fn at_most_once(mut links: Vec<Link>, closes_only: impl Fn(usize) -> bool) -> Vec<Link> {
+    links.sort_by(|a, b| {
+        closes_only(a.candidate)
+            .cmp(&closes_only(b.candidate))
+            .then(b.confidence.total_cmp(&a.confidence))
+    });
     let mut new = HashSet::new();
     let mut known = HashSet::new();
     links.retain(|link| new.insert(link.candidate) && known.insert(link.known));
@@ -533,8 +545,41 @@ mod tests {
             confidence,
             reason: String::new(),
         };
-        let links = at_most_once(vec![link(0, 0, 0.6), link(1, 0, 0.9), link(0, 1, 0.8)]);
+        let links = at_most_once(
+            vec![link(0, 0, 0.6), link(1, 0, 0.9), link(0, 1, 0.8)],
+            |_| false,
+        );
         assert_eq!(links, vec![link(0, 1, 0.8), link(1, 0, 0.9)]);
+    }
+
+    /// #373: a candidate that only closes never takes a known item from a kept one,
+    /// whatever their confidences. As for any candidate, a link it lost still counts as its
+    /// one link, so it takes no other.
+    #[test]
+    fn a_candidate_that_only_closes_never_takes_a_known_item_from_a_kept_one() {
+        let link = |candidate, known, confidence| Link {
+            candidate,
+            known,
+            relation: Relation::Closes,
+            confidence,
+            reason: String::new(),
+        };
+        // Candidate 0 only closes; 1 and 2 are kept.
+        let closes_only = |candidate: usize| candidate == 0;
+        let links = at_most_once(
+            vec![link(0, 0, 0.95), link(1, 0, 0.5), link(0, 1, 0.9)],
+            closes_only,
+        );
+        assert_eq!(links, vec![link(1, 0, 0.5)]);
+        // Among kept ones the most confident still wins.
+        let links = at_most_once(
+            vec![link(0, 0, 0.95), link(1, 0, 0.5), link(2, 0, 0.7)],
+            closes_only,
+        );
+        assert_eq!(links, vec![link(2, 0, 0.7)]);
+        // Alone on its known item, it keeps its link.
+        let links = at_most_once(vec![link(0, 1, 0.9), link(1, 0, 0.5)], closes_only);
+        assert_eq!(links, vec![link(0, 1, 0.9), link(1, 0, 0.5)]);
     }
 
     #[test]
@@ -551,6 +596,46 @@ mod tests {
             item(ItemKind::Action, "Preparo la demo.", ItemState::Open),
         ]);
         assert_eq!(linkable(&curation), vec![2]);
+    }
+
+    /// #373 (#273): a closed action with no named owner that the filter dropped is still
+    /// looked at, to close a known action; an open one with no owner, or a closed one with
+    /// an owner, that the filter dropped is not. None of them is an item of its own.
+    #[test]
+    fn a_dropped_closed_action_with_no_owner_is_linked() {
+        let dropped = |text: &str, state: ItemState, owner: Option<Owner>| {
+            let mut item = item(ItemKind::Action, text, state);
+            item.owner = owner;
+            item.verdict = Some(Verdict {
+                keep: false,
+                reason: "Nessun responsabile.".into(),
+                confidence: 0.9,
+            });
+            item
+        };
+        let mut kept_closed = item(ItemKind::Action, "Il verbale è partito.", ItemState::Done);
+        kept_closed.verdict = Some(Verdict {
+            keep: true,
+            reason: "Fatto.".into(),
+            confidence: 0.9,
+        });
+        let curation = curation(vec![
+            dropped("I kit sono arrivati.", ItemState::Done, None),
+            dropped("La pagina va aggiornata.", ItemState::Open, None),
+            dropped(
+                "Forse l'ho già fatto.",
+                ItemState::Done,
+                Some(Owner::Named("Sara".into())),
+            ),
+            kept_closed,
+        ]);
+        assert_eq!(linkable(&curation), vec![0, 3]);
+        assert!(curation.candidates[0].closes_only());
+        assert!(!curation.candidates[1].closes_only());
+        assert!(!curation.candidates[2].closes_only());
+        // A kept one is linked as before, not as one that only closes.
+        assert!(!curation.candidates[3].closes_only());
+        assert_eq!(curation.items().count(), 1);
     }
 
     #[test]

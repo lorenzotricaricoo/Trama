@@ -161,6 +161,12 @@ fn two_meetings(request: &Recorded) -> Reply {
 /// [`two_meetings`], with the confidence of the links of the second meeting: closing the
 /// action and replacing the decision.
 fn two_meetings_linked_at(request: &Recorded, closes: f64, replaces: f64) -> Reply {
+    two_meetings_at(request, 0.93, closes, replaces)
+}
+
+/// [`two_meetings_linked_at`], with the second meeting's two items (the closed action and
+/// the new date) at confidence `item`.
+fn two_meetings_at(request: &Recorded, item: f64, closes: f64, replaces: f64) -> Reply {
     let user = user(request);
     let first = user.contains("preparo io il piano");
     match step(request).as_str() {
@@ -207,7 +213,7 @@ fn two_meetings_linked_at(request: &Recorded, closes: f64, replaces: f64) -> Rep
             json!([decision(
                 "Il lancio di Orsa slitta al 19 maggio",
                 "slitta al 19 maggio",
-                0.93,
+                item,
                 Value::Null
             )]),
             json!([action(
@@ -215,7 +221,7 @@ fn two_meetings_linked_at(request: &Recorded, closes: f64, replaces: f64) -> Rep
                 "Paola",
                 "closed",
                 "il piano di comunicazione di Orsa è pronto",
-                0.94,
+                item,
                 Value::Null,
             )]),
         ),
@@ -261,8 +267,17 @@ fn second_meeting_says(
     lines: &[&str],
     reply: impl Fn(&Recorded) -> Reply + Send + Sync + 'static,
 ) -> (Setup, Id, Id, MockServer) {
+    second_meeting_with(UNCALIBRATED, lines, reply)
+}
+
+/// [`second_meeting_says`], with `model` for the curator.
+fn second_meeting_with(
+    model: &str,
+    lines: &[&str],
+    reply: impl Fn(&Recorded) -> Reply + Send + Sync + 'static,
+) -> (Setup, Id, Id, MockServer) {
     let server = MockServer::start_with(reply);
-    let setup = Setup::new(&server, UNCALIBRATED);
+    let setup = Setup::new(&server, model);
     let (orsa, first, second) = {
         let mut library = setup.lib();
         let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
@@ -302,6 +317,11 @@ fn runs_on(library: &Library, source: Id) -> usize {
 /// The fake model for [`two_meetings`]' first meeting, then [`PLAN_WIDER`], which updates
 /// the plan with a link of `confidence`.
 fn plan_widened_at(request: &Recorded, confidence: f64) -> Reply {
+    plan_widened(request, 0.95, confidence)
+}
+
+/// [`plan_widened_at`], with [`PLAN_PRINT`] at confidence `item`.
+fn plan_widened(request: &Recorded, item: f64, confidence: f64) -> Reply {
     if user(request).contains("preparo io il piano") {
         return two_meetings(request);
     }
@@ -316,7 +336,7 @@ fn plan_widened_at(request: &Recorded, confidence: f64) -> Reply {
                 "Paola",
                 "open",
                 "va esteso anche alla stampa",
-                0.95,
+                item,
                 Value::Null,
             )]),
         ),
@@ -473,6 +493,418 @@ fn a_closing_at_the_threshold_closes_the_action() {
             ),
         ]
     );
+}
+
+/// The action of the first meeting of [`two_meetings`].
+const PLAN_ACTION: &str = "Preparare il piano di comunicazione di Orsa";
+/// The second meeting's action that closes it.
+const SENT: &str = "Il piano di comunicazione di Orsa è stato inviato";
+
+/// The curator's changes to Orsa's items of `kind` that the run on `source` made, other
+/// than creating them: the closings, updates and replacements of its links.
+fn link_changes(library: &Library, orsa: Id, kind: ItemKind, source: Id) -> Vec<Change> {
+    library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(kind),
+            ..ItemFilter::default()
+        })
+        .unwrap()
+        .into_iter()
+        .flat_map(|i| library.history(TargetKind::Item, i.item.id).unwrap())
+        .filter(|c| {
+            c.actor == Actor::Curator
+                && c.source_id == Some(source)
+                && c.operation != Operation::Create
+                && c.undoes_id.is_none()
+        })
+        .collect()
+}
+
+/// The confidence the curator recorded on Orsa's item of `kind` with `text`.
+fn recorded_confidence(library: &Library, orsa: Id, kind: ItemKind, text: &str) -> f64 {
+    let item = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(kind),
+            ..ItemFilter::default()
+        })
+        .unwrap()
+        .into_iter()
+        .find(|i| i.item.text == text)
+        .unwrap_or_else(|| panic!("{text} is not recorded"));
+    library
+        .item_origin(item.item.id)
+        .unwrap()
+        .curator
+        .unwrap()
+        .0
+}
+
+/// #373: a closing and a replacement are made on the link's own confidence, with a floor
+/// on the item's, not on the lower of the two. With a calibrated model (threshold 0.8),
+/// links at 0.9 and 0.85 on items at 0.5 close the action and replace the decision, and
+/// each change records the link's confidence and the source. Links at 0.9 on items at 0.3
+/// (below the floor), or at 0.7 (below the threshold) on any item, change nothing that
+/// exists: the new items are recorded next to the old ones, with their own confidence.
+/// Nothing is asked either way.
+#[test]
+fn a_closing_and_a_replacement_decide_on_the_links_confidence_with_a_floor_on_the_items() {
+    for (item, link, made) in [
+        (0.5, 0.9, true),
+        (0.5, 0.85, true),
+        (0.3, 0.9, false),
+        (0.95, 0.7, false),
+        (0.5, 0.7, false),
+    ] {
+        let (setup, orsa, second, _server) =
+            second_meeting_with(CALIBRATED, &[PLAN_DONE, NEW_DATE], move |request| {
+                two_meetings_at(request, item, link, link)
+            });
+        let library = setup.lib();
+        let at = format!("item at {item}, link at {link}");
+        assert!(library.open_doubts().unwrap().is_empty(), "{at}");
+        let actions = orsa_items(&library, orsa, ItemKind::Action);
+        let decisions = orsa_items(&library, orsa, ItemKind::Decision);
+        let moved = "Il lancio di Orsa slitta al 19 maggio".to_owned();
+        let date = "Il lancio di Orsa è il 12 maggio".to_owned();
+        if made {
+            assert_eq!(actions, [(PLAN_ACTION.to_owned(), ItemState::Done)], "{at}");
+            assert_eq!(
+                decisions,
+                [(moved, ItemState::Active), (date, ItemState::Replaced)],
+                "{at}"
+            );
+            for kind in [ItemKind::Action, ItemKind::Decision] {
+                let changes = link_changes(&library, orsa, kind, second);
+                assert_eq!(changes.len(), 1, "{at}: {changes:#?}");
+                assert_eq!(changes[0].confidence, Some(link), "{at}");
+                assert!(changes[0].curation_id.is_some(), "{at}");
+                assert_eq!(changes[0].state, ChangeState::Applied, "{at}");
+            }
+            // The replacing decision keeps its own confidence.
+            assert_eq!(
+                recorded_confidence(
+                    &library,
+                    orsa,
+                    ItemKind::Decision,
+                    "Il lancio di Orsa slitta al 19 maggio"
+                ),
+                item
+            );
+        } else {
+            assert_eq!(
+                actions,
+                [
+                    (SENT.to_owned(), ItemState::Done),
+                    (PLAN_ACTION.to_owned(), ItemState::Open)
+                ],
+                "{at}"
+            );
+            assert_eq!(
+                decisions,
+                [(moved, ItemState::Active), (date, ItemState::Active)],
+                "{at}"
+            );
+            for kind in [ItemKind::Action, ItemKind::Decision] {
+                assert!(
+                    link_changes(&library, orsa, kind, second).is_empty(),
+                    "{at}"
+                );
+            }
+            assert_eq!(
+                recorded_confidence(&library, orsa, ItemKind::Action, SENT),
+                item,
+                "{at}"
+            );
+        }
+    }
+}
+
+/// #373: an update of a known action decides the same way: at 0.9 on an item at 0.5 the
+/// action takes the new wording, and the update records the link's confidence; at 0.9 on
+/// an item at 0.3, or at 0.7, the action keeps its text and the new one is recorded next
+/// to it.
+#[test]
+fn an_update_decides_on_the_links_confidence_with_a_floor_on_the_items() {
+    for (item, link, made) in [(0.5, 0.9, true), (0.3, 0.9, false), (0.95, 0.7, false)] {
+        let (setup, orsa, second, _server) =
+            second_meeting_with(CALIBRATED, &[PLAN_WIDER], move |request| {
+                plan_widened(request, item, link)
+            });
+        let library = setup.lib();
+        let at = format!("item at {item}, link at {link}");
+        assert!(library.open_doubts().unwrap().is_empty(), "{at}");
+        let changes = link_changes(&library, orsa, ItemKind::Action, second);
+        if made {
+            assert_eq!(
+                orsa_items(&library, orsa, ItemKind::Action),
+                [(PLAN_PRINT.to_owned(), ItemState::Open)],
+                "{at}"
+            );
+            assert_eq!(changes.len(), 1, "{at}: {changes:#?}");
+            assert_eq!(changes[0].operation, Operation::Update, "{at}");
+            assert_eq!(changes[0].confidence, Some(link), "{at}");
+        } else {
+            assert_eq!(
+                orsa_items(&library, orsa, ItemKind::Action),
+                [
+                    (PLAN_ACTION.to_owned(), ItemState::Open),
+                    (PLAN_PRINT.to_owned(), ItemState::Open)
+                ],
+                "{at}"
+            );
+            assert!(changes.is_empty(), "{at}: {changes:#?}");
+            assert_eq!(
+                recorded_confidence(&library, orsa, ItemKind::Action, PLAN_PRINT),
+                item,
+                "{at}"
+            );
+        }
+    }
+}
+
+/// A line of the second meeting: a task nobody takes on.
+const INTRANET: &str = "La pagina dell'intranet di Orsa va aggiornata prima del lancio.";
+
+/// The fake model for [`two_meetings`]' first meeting, then a meeting that says the plan
+/// is ready without saying who made it ([`PLAN_DONE`] read as a closed action with no
+/// owner, at `item`) and a task nobody takes on ([`INTRANET`]). The filter drops every
+/// action with no owner, as its prompt says; the linking step closes the plan with `link`,
+/// and must never be given the open action with no owner.
+fn ownerless_closing(request: &Recorded, item: f64, link: f64) -> Reply {
+    if user(request).contains("preparo io il piano") {
+        return two_meetings(request);
+    }
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+        "extraction" => extraction(
+            json!([]),
+            json!([]),
+            json!([
+                {"text": SENT, "owner": null, "status": "closed", "due_on": null,
+                 "evidence": "il piano di comunicazione di Orsa è pronto", "confidence": item,
+                 "project": null},
+                {"text": "Aggiornare la pagina dell'intranet di Orsa", "owner": null,
+                 "status": "open", "due_on": null,
+                 "evidence": "La pagina dell'intranet di Orsa va aggiornata", "confidence": 0.9,
+                 "project": null},
+            ]),
+        ),
+        "filter" => {
+            let user = user(request);
+            let (_, list) = user.split_once("\nCANDIDATES\n").unwrap();
+            let candidates: Value = serde_json::from_str(list).unwrap();
+            let verdicts: Vec<Value> = candidates["actions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| {
+                    let owned = !c["owner"].is_null();
+                    json!({"index": c["index"], "keep": owned, "confidence": 0.9,
+                           "reason": if owned { "Impegno con un responsabile." } else { "Nessun responsabile." }})
+                })
+                .collect();
+            chat(&json!({"actions": verdicts, "requirements": []}))
+        }
+        "linking" => {
+            let new = linking_list(request, "NEW ITEMS");
+            let new = new.as_array().unwrap();
+            assert!(
+                new.iter()
+                    .all(|i| !i["text"].as_str().unwrap().contains("intranet")),
+                "an open action with no owner the filter dropped is linked: {new:?}"
+            );
+            let sent = new
+                .iter()
+                .find(|i| i["text"] == SENT)
+                .expect("the closed action");
+            assert!(sent["owner"].is_null());
+            let known = linking_list(request, "KNOWN ITEMS");
+            let plan = known
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["text"] == PLAN_ACTION)
+                .expect("the plan, open");
+            links(&[(
+                sent["id"].as_str().unwrap(),
+                plan["id"].as_str().unwrap(),
+                "closes",
+                link,
+            )])
+        }
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+/// [`ownerless_closing`] curated after the first meeting with a calibrated model
+/// (threshold 0.8); returns the setup, Orsa, the second meeting and the server.
+fn ownerless_closing_at(item: f64, link: f64) -> (Setup, Id, Id, MockServer) {
+    second_meeting_with(CALIBRATED, &[PLAN_DONE, INTRANET], move |request| {
+        ownerless_closing(request, item, link)
+    })
+}
+
+/// Orsa's action of the first meeting, as read now.
+fn plan_of(library: &Library, orsa: Id) -> ItemWithEvidence {
+    library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(ItemKind::Action),
+            ..ItemFilter::default()
+        })
+        .unwrap()
+        .into_iter()
+        .find(|i| i.item.text == PLAN_ACTION)
+        .expect("the plan")
+}
+
+/// #373 (#273): a meeting says an action is done without naming who did it. The filter
+/// drops the closed action for having no owner, but the linking step still gets it, and
+/// a link at 0.9 on it (an item at 0.5) closes the known action, which keeps its owner and
+/// gets the quote where it was said done. The closing is a change of the history that
+/// names the source and records the link's confidence. Neither the closed action nor the
+/// open one with no owner is recorded as an item, and nothing is asked.
+#[test]
+fn a_closed_action_with_no_owner_closes_the_known_action() {
+    let (setup, orsa, second, server) = ownerless_closing_at(0.5, 0.9);
+    let library = setup.lib();
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert_eq!(
+        orsa_items(&library, orsa, ItemKind::Action),
+        [(PLAN_ACTION.to_owned(), ItemState::Done)]
+    );
+    let plan = plan_of(&library, orsa);
+    assert_eq!(plan.item.closed_by, Some(Actor::Curator));
+    let paola = library
+        .people()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.name == "Paola Neri")
+        .unwrap();
+    assert_eq!(plan.item.owner_id, Some(paola.id));
+    let second_version = library.current_version(second).unwrap().unwrap().id;
+    let closed: Vec<(&str, Id)> = plan
+        .evidence
+        .iter()
+        .filter(|e| e.role == EvidenceRole::Closed)
+        .map(|e| (e.quote.as_str(), e.version_id))
+        .collect();
+    assert_eq!(
+        closed,
+        [("il piano di comunicazione di Orsa è pronto", second_version)]
+    );
+    let changes = link_changes(&library, orsa, ItemKind::Action, second);
+    assert_eq!(changes.len(), 1, "{changes:#?}");
+    assert_eq!(changes[0].operation, Operation::Close);
+    assert_eq!(changes[0].confidence, Some(0.9));
+    assert_eq!(changes[0].source_id, Some(second));
+    // Nothing else from the second meeting: no item of its own, in Orsa or anywhere.
+    assert!(library.items_from_source(second).unwrap().is_empty());
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|r| step(r) == "linking" && user(r).contains(SENT))
+    );
+}
+
+/// #373 (#273): the same closed action with no owner, linked below the threshold (0.6),
+/// or at 0.9 on an item below the floor (0.3): the link is not made and, unlike a kept
+/// item, it is not recorded either, since it was there only to close. The known action
+/// stays open, nothing is asked, and the open action with no owner is still dropped.
+#[test]
+fn a_closed_action_with_no_owner_whose_link_is_not_made_is_dropped() {
+    for (item, link) in [(0.5, 0.6), (0.3, 0.9)] {
+        let (setup, orsa, second, server) = ownerless_closing_at(item, link);
+        let library = setup.lib();
+        let at = format!("item at {item}, link at {link}");
+        assert!(library.open_doubts().unwrap().is_empty(), "{at}");
+        assert_eq!(
+            orsa_items(&library, orsa, ItemKind::Action),
+            [(PLAN_ACTION.to_owned(), ItemState::Open)],
+            "{at}"
+        );
+        assert!(
+            library.items_from_source(second).unwrap().is_empty(),
+            "{at}"
+        );
+        assert!(
+            link_changes(&library, orsa, ItemKind::Action, second).is_empty(),
+            "{at}"
+        );
+        // The linking step was given it all the same.
+        assert!(
+            server
+                .requests()
+                .iter()
+                .any(|r| step(r) == "linking" && user(r).contains(SENT)),
+            "{at}"
+        );
+    }
+}
+
+/// #373: a closing made this way can be undone like any change of the curator, and the
+/// user's undo wins: the action is open again, and the same meeting read again does not
+/// close it a second time, nor records the closed action with no owner.
+#[test]
+fn a_closing_the_user_undid_is_not_made_again_by_the_same_source() {
+    let (setup, orsa, second, _server) = ownerless_closing_at(0.5, 0.9);
+    {
+        let mut library = setup.lib();
+        let changes = link_changes(&library, orsa, ItemKind::Action, second);
+        assert_eq!(changes.len(), 1);
+        library.undo_change(changes[0].id).unwrap();
+        let plan = plan_of(&library, orsa);
+        assert_eq!(plan.item.state, ItemState::Open);
+        assert!(plan.evidence.iter().all(|e| e.role != EvidenceRole::Closed));
+    }
+    read_again(&setup, second, &[PLAN_DONE, INTRANET]);
+    let library = setup.lib();
+    assert_eq!(runs_on(&library, second), 2);
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert_eq!(
+        orsa_items(&library, orsa, ItemKind::Action),
+        [(PLAN_ACTION.to_owned(), ItemState::Open)]
+    );
+    assert!(library.items_from_source(second).unwrap().is_empty());
+    assert!(
+        plan_of(&library, orsa)
+            .evidence
+            .iter()
+            .all(|e| e.role != EvidenceRole::Closed)
+    );
+}
+
+/// #373: an action the user reopened (an edit of its state, not an undo) is not closed
+/// again by the source that closed it when that source is read again: the user's edit
+/// wins, as for any field the user changed last, and the closing's quote is not added
+/// again to an action that stays open.
+#[test]
+fn an_action_the_user_reopened_is_not_closed_again_by_the_same_source() {
+    let (setup, orsa, second, _server) = ownerless_closing_at(0.5, 0.9);
+    let quotes_before = {
+        let mut library = setup.lib();
+        let plan = plan_of(&library, orsa);
+        assert_eq!(plan.item.state, ItemState::Done);
+        // As the action's checkbox does it.
+        trama_core::knowledge::edits::close_action(&mut library, plan.item.id, false)
+            .unwrap()
+            .expect("reopened");
+        let plan = plan_of(&library, orsa);
+        assert_eq!(plan.item.state, ItemState::Open);
+        plan.evidence.len()
+    };
+    read_again(&setup, second, &[PLAN_DONE, INTRANET]);
+    let library = setup.lib();
+    assert_eq!(runs_on(&library, second), 2);
+    assert!(library.open_doubts().unwrap().is_empty());
+    let plan = plan_of(&library, orsa);
+    assert_eq!(plan.item.state, ItemState::Open);
+    assert_eq!(plan.evidence.len(), quotes_before, "{:#?}", plan.evidence);
+    assert!(library.items_from_source(second).unwrap().is_empty());
 }
 
 /// ADR 0010, "Done when": a meeting whose items are all at 0.4, far below the threshold

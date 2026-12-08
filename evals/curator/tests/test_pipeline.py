@@ -652,6 +652,39 @@ class RecordedLinksTests(unittest.TestCase):
         self.assertIn("| rust | recorded | 1 | 0% | 0% | 0.00 | 0.00 | 0% | – | – | 0 | 1 | 1 |",
                       scoring.markdown_summary({"rust": s}))
 
+    def test_a_closed_action_with_no_owner_the_filter_dropped_still_closes(self):
+        """#373: the extraction reads S23-a3 as done with no owner, and the filter drops it
+        for that; the Rust curator still gives it to the linking step, which closes S19-a2
+        with it. The link counts as S23-a3's, and S23-a3 is not a recorded item. The same
+        item open, or with an owner, is not given to the step when dropped, so a link on it
+        stays unmatched."""
+        extraction = self.extraction()
+        a3 = next(e for e in self.truth["entities"]["actions"] if e["id"] == "S23-a3")
+        place = self.place(extraction, a3["text"])
+        at = int(place.split(":")[1])
+        actions = extraction["parsed"]["actions"]
+        actions[at]["owner"] = None
+        self.assertEqual(actions[at]["status"], "closed")
+        verdicts = [{"index": i, "keep": i != at, "reason": "x", "confidence": 0.9} for i in range(len(actions))]
+        filtered = dict(self.base, task="filter", parsed={"actions": verdicts, "requirements": [
+            {"index": i, "keep": True, "reason": "x", "confidence": 0.9}
+            for i in range(len(extraction["parsed"]["requirements"]))]})
+        linked = self.linking(place)
+        linked["parsed"]["links"][0]["item_confidence"] = 0.5
+        s = self.score([extraction, filtered, linked])
+        lk = s["agg"]["linking"]
+        self.assertEqual((lk["p"][0], lk["r"][0], lk["unmatched"]), (1.0, 1.0, 0))
+        self.assertEqual(lk["by_rel"]["closes"][0], 1.0)
+        # not a recorded item: the filter dropped it
+        recorded = sum(len(v) for t, v in extraction["parsed"].items() if t in scoring.ITEM_TYPES)
+        self.assertEqual(s["per_repeat"][0]["recorded"]["recorded"], recorded - 1)
+        # with an owner, or open, a dropped action is not given to the step: unmatched
+        for change in ({"owner": "Andrea"}, {"owner": None, "status": "open"}):
+            actions[at].update(change)
+            s = self.score([extraction, filtered, self.linking(place)])
+            lk = s["agg"]["linking"]
+            self.assertEqual((lk["p"][0], lk["unmatched"]), (0.0, 1), change)
+
     def test_a_failed_linking_misses_every_link(self):
         extraction = self.extraction()
         failed = dict(self.base, task="linking", input="recorded", ok=False, error="budget_exceeded: x")

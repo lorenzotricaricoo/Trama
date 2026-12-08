@@ -70,13 +70,84 @@ alone:
    - an action needs an owner and a commitment;
    - a requirement needs a stated need, not a wish or an idea.
 
-   Candidates that fail are dropped.
+   Candidates that fail are dropped; a closed action with no named owner still goes to
+   the linking step, where it can only close (step 4, #373).
 4. **Linking.** The items are compared with the open items of the same projects and with
    the known people:
    - a person matches someone already known, or is new;
    - an action may close or update an open one (a new deadline, a new owner). A deadline
      the new action does not say is left as it is;
    - a decision may replace an earlier one.
+
+   > **8 December 2026 (#373, #273).** A link decides on its own confidence, with a floor
+   > on the item's. A `closes`, `updates` or `replaces` link is made when the link's
+   > confidence is at or above the model's review threshold (0.8 for the calibrated
+   > models) and the confidence of the new item it is on is at or above 0.4
+   > (`LINKED_ITEM_FLOOR` in `curator::thresholds`). Before, the lower of the two had to
+   > reach the threshold, and on real meetings it almost never did: ADR 0010 measured a
+   > mean item confidence of 0.46 and 0.47 on two real meetings, with 0 to 7 percent of the
+   > items at 0.8 or more, so an action was almost never closed and a decision almost never
+   > replaced, whatever the link said. A link below the threshold, or on an item below the
+   > floor, is not made, as before: nothing that exists changes and the new item is
+   > recorded next to the old one, with its own confidence.
+   >
+   > - **Why a floor.** The item's confidence says how sure the extraction is that the
+   >   source said it; the link's, how sure the linking step is that it is that known item.
+   >   A sure link on an item the extraction barely believes would close something on a
+   >   sentence that may not say it. 0.4 sits just under the mean of real items, so most of
+   >   them can carry a link; the items of S25's closings in the run of #298 (0.5 and 0.6)
+   >   reach it. ADR 0010 gives the mean and the share at 0.8, not the share at 0.4: that
+   >   share is not measured yet, and the floor is a starting value.
+   > - **What is recorded.** The closing, the update or the replacement records the
+   >   link's confidence: it is what decided the change, and the lower of the two would say
+   >   the curator made a change on its own below the threshold. The new item, when it is
+   >   recorded, keeps its own confidence on its creation, which is what makes an item less
+   >   certain (ADR 0010, #336); a closing does not change whether the known action is.
+   > - **A closed action with no named owner** that the filter drops (step 3) goes to the
+   >   linking step, where it can only close (`ProposedItem::closes_only`; the approach of
+   >   the draft #298 for #273, redone on this code). Its use is to close an action that
+   >   already has an owner, so it needs what was done, not an owner. Linked by the rule
+   >   above, it closes the known action, which keeps its owner and gets the quote where
+   >   the source said it was done. Not linked, it is dropped as the filter said and never
+   >   recorded, and nothing is asked. It never takes a known action from a kept new item
+   >   that links to it. An open action with no owner that the filter drops stays dropped.
+   >   A known limit, from the review of #298: the code does not look at why the filter
+   >   dropped it, so a closed action dropped as not a fact goes to the step too; only the
+   >   floor and the link guard it.
+   > - **Safety.** Every closing or replacement made this way is a change by the curator
+   >   in the history, with the run, the link's confidence and the source; undoing it opens
+   >   the action again (or puts the decision back in force), and the same source, read
+   >   again, does not make it again, as for any change the user undid. An action the user
+   >   opened again stays open when the source that closed it is read again (or another
+   >   source says it is done), and gets no closing quote it would show while open. The
+   >   user's own edits, undos and answers win as before (Apply, and "What it may do on its
+   >   own").
+   >
+   > No prompt or schema changed (`curator-v6`). Measured with the mock provider only:
+   > S25's three closings are made by the Rust pipeline on the evaluation set, from closed
+   > actions with no owner at 0.5 that the filter drops, with links at 0.9. The linking
+   > line of the Rust curator now carries each link's `item_confidence`, so a run shows
+   > which links the app would make. Not yet measured on a paid run, and the risk is
+   > plain: in the partial run of #298 on 7 December the three closings were proposed at
+   > 0.70, 0.70 and 0.72, below 0.8 on their own confidence too, so this rule alone may not
+   > make them. The run of 6 December had every link at or above 0.8 right by hand (Haiku
+   > 14, Sonnet 10), which is what this rule now trusts with items under 0.8.
+   >
+   > **What a paid run must show before #373 is closed** (the maintainer starts it, linking
+   > included, with the binary of this change):
+   >
+   > - S25 with `claude-haiku-5-5` (3 repeats) and `claude-sonnet-5-5` (2): S20-a2, S20-a3
+   >   and S20-a4 closed by `closes` links at or above the threshold on items at or above
+   >   the floor (`confidence` and `item_confidence` of the linking line), in every
+   >   repeat. A repeat that misses one is reported with the link's and the item's
+   >   confidence, or as not extracted.
+   > - No action closed and no decision replaced that the source does not close or
+   >   replace: over the linked sources of the run (S21, S22, S23, S25, S26), the links the
+   >   app would make (at or above the threshold, item at or above the floor) that are not
+   >   links of the truth are counted, per model and repeat, and read by hand. Done when
+   >   that count is 0, or every one of them is a right link the truth lacks.
+   > - The number of links made under this rule and not under the old one (the lower of
+   >   the two below the threshold), and how many of those are right.
 5. **Apply.** Every result becomes a **change**:
    - confident changes are applied at once;
    - uncertain ones become **doubts** in the review queue.
@@ -411,7 +482,7 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
 | New person | Always | — |
 | Two people who may be the same person | Never | Always |
 | Decisions, actions, requirements, open questions | Confidence at or above the threshold | Below the threshold |
-| Closing an action, replacing a decision | Confidence at or above the threshold | Below the threshold |
+| Closing an action, replacing a decision | The link's confidence at or above the threshold, and the new item's at or above 0.4 (#373) | Below the threshold |
 
 - The **threshold** depends on the model and on the type of item:
   - it is calibrated on the evaluation set ([calibration record](#calibration-record)):
