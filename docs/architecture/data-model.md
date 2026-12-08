@@ -819,6 +819,39 @@ the curator can't tell, it asks with a doubt of kind `same_person`. The
 [maintenance pass](#maintenance-pass) also looks for people created twice, and asks the
 same way.
 
+**Names spelled alike** (#374, `curator::names`). The transcription writes a name as it
+hears it, so the curator also asks, at reading time, about a new name that is not a known
+name, an alias, or one inside the other, but is spelled like one known person's. Two
+words are alike when they are the same (accents and case aside), one is the other's
+initial, they sound the same to a transcriber of Italian or English (`c`, `ch`, `ck`,
+`k` and `q` as one hard sound, `y` and `j` as `i`, `w` as `v`, `ph` as `f`, a silent `h`,
+a double letter as one, a final vowel dropped), or they are spelled alike (words of at
+least four letters, at most 30% of the longer one changed, written or heard). A name read
+is close to a known name when:
+
+- both have as many words, each alike in order, at least one not the same and not all of
+  them initials. When every word is the same or sounds the same and the names have two
+  words or more ("Marko Bellini" for Marco Bellini, "Giulia Bianki" for Giulia Bianchi),
+  it is a **sound** match; otherwise ("Federica Neri" for Federico Neri, "Luca B." for
+  Luca Bianchi) it is **at the limit**;
+- or one is a single word alike to the other's first word, not the same ("Federica" for
+  Federico Neri): at the limit.
+
+The curator asks about the one known person the name is close to, or else the only one
+of them who shares a project with the source (assigned to it, or proposed by the run);
+one at the limit only when they share a project. Several close and not one of the
+source's, or one at the limit of no project of the source: no question, a new person as
+before, and the maintenance pass may still pair them. Left out: people the run names by a
+name of theirs or created (two people named in one source are two people), and people
+the user said the name is not (a `same_person` doubt answered otherwise, a merge undone).
+The question is the usual one: the name is a new person who keeps what the source says
+(quotes, actions), with a `same_person` doubt that proposes merging them into the known
+person, with the quote. "Yes" merges them; later sources that say that name, spelled like
+theirs, find the known person without asking. "No" keeps both, and the name is no longer
+asked about with that person. "Marco Rossi" and "Marta Rossi", "Luca B." and "Luca C."
+are not close; "Anna" and "Hanna" are (the same sound), so a new Anna is asked about once
+when only Hanna is known.
+
 ### Assignment
 
 A source belongs to zero, one or more projects.
@@ -1265,7 +1298,8 @@ source and a `reason`, so the history says which source caused it, and can be un
   - **assignments** to a known project: applied at or above the threshold, a doubt below
     it. A new project is always a doubt, and so are people or projects that may be the
     same, as before. A new person is created on its own; only a name like a known
-    person's raises a `same_person` doubt;
+    person's (one inside the other, or [spelled alike](#person), #374) raises a
+    `same_person` doubt;
   - **rewording** an item of an earlier run whose quote the new version no longer has:
     only an item that is the curator's alone (the user did not create, accept, edit or
     otherwise act on it, and no other source closed, updated or replaced it), at or above
@@ -1372,8 +1406,9 @@ never changes anything on its own: everything it finds becomes a doubt with an e
 - **What it looks for.** Candidates are found without a model, then checked with the
   `extraction` model, at most 10 per request:
   - **people created twice** (`same_person`): names that match word by word (the same
-    words, an initial, a close spelling, an alias), helped by shared projects and the same
-    role, and ruled out when both appear in the same source. Proposing the merge keeps
+    words, an initial, a close spelling or sound as [at reading time](#person), an
+    alias), helped by shared projects and the same role, and ruled out when both appear
+    in the same source. Proposing the merge keeps
     `is_me`, then the person with more sources;
   - **projects created twice** (`same_project`): names or aliases that match, helped by
     shared people. Options: `project:<id>` merges the other project into it, `no`.
