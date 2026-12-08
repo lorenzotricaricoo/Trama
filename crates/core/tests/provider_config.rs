@@ -11,7 +11,7 @@ use common::{MINUTE, library};
 use serde_json::json;
 use trama_core::providers::{self, ErrorKind, MemorySecrets, Message, Secret, SecretStore};
 use trama_core::storage::{
-    CatalogEntry, LOCK_FILE, Library, ModelLimits, ModelTask, NewProvider,
+    CatalogEntry, LOCK_FILE, Library, ModelLimits, ModelPrices, ModelTask, NewProvider,
     PROVIDER_KEY_SERVICE_PREFIX, SCHEMA_VERSION, StorageError,
 };
 
@@ -189,6 +189,97 @@ fn models_can_be_added_by_hand_with_their_limits() {
         .unwrap_err();
     assert!(matches!(err, StorageError::Invalid(_)));
     assert!(library.set_model_overrides(p.id, " ", limits).is_err());
+}
+
+/// How much a model reasons is the user's setting for that model: one short word in the
+/// provider's own vocabulary, kept with its limits and prices and through a new read of
+/// the catalogue.
+#[test]
+fn a_model_keeps_the_reasoning_the_user_set_for_it() {
+    let (_dir, _clock, mut library) = library();
+    let p = library
+        .add_provider(&new_provider("https://x.example.com"))
+        .unwrap();
+    library
+        .replace_catalog(p.id, &[entry("cheap", Some(100_000), Some(2000))])
+        .unwrap();
+    let cheap = library.provider_model(p.id, "cheap").unwrap();
+    assert_eq!(cheap.reasoning_effort, None, "the model decides");
+
+    let cheap = library
+        .set_model_reasoning(p.id, " cheap ", Some("  Low "))
+        .unwrap();
+    assert_eq!(cheap.reasoning_effort.as_deref(), Some("low"));
+    assert!(cheap.listed, "still the catalogue's model");
+    assert_eq!(cheap.limits().context_tokens, Some(100_000));
+
+    // The catalogue read again, and the other settings of the model, leave it alone.
+    library
+        .replace_catalog(p.id, &[entry("cheap", Some(200_000), Some(4000))])
+        .unwrap();
+    library
+        .set_model_overrides(
+            p.id,
+            "cheap",
+            ModelLimits {
+                context_tokens: Some(64_000),
+                max_output_tokens: None,
+            },
+        )
+        .unwrap();
+    let cheap = library
+        .set_model_prices(
+            p.id,
+            "cheap",
+            ModelPrices {
+                input_micros: Some(1),
+                output_micros: Some(2),
+            },
+        )
+        .unwrap();
+    assert_eq!(cheap.reasoning_effort.as_deref(), Some("low"));
+    assert_eq!(cheap.limits().context_tokens, Some(64_000));
+
+    // Words of every provider are kept; what is not one short word is refused.
+    for word in ["off", "none", "minimal", "xhigh", "extra-high", "level_2"] {
+        let set = library
+            .set_model_reasoning(p.id, "cheap", Some(word))
+            .unwrap();
+        assert_eq!(set.reasoning_effort.as_deref(), Some(word));
+    }
+    let long = "x".repeat(33);
+    for bad in ["very high", "low;", "\"low\"", "più", long.as_str()] {
+        let err = library
+            .set_model_reasoning(p.id, "cheap", Some(bad))
+            .unwrap_err();
+        assert!(matches!(err, StorageError::Invalid(_)), "{bad}");
+    }
+    let kept = library.provider_model(p.id, "cheap").unwrap();
+    assert_eq!(kept.reasoning_effort.as_deref(), Some("level_2"));
+
+    // Nothing, or an empty word: the model decides again.
+    for none in [Some("  "), None] {
+        library
+            .set_model_reasoning(p.id, "cheap", Some("low"))
+            .unwrap();
+        let cleared = library.set_model_reasoning(p.id, "cheap", none).unwrap();
+        assert_eq!(cleared.reasoning_effort, None);
+        assert_eq!(cleared.prices.input_micros, Some(1), "the rest is kept");
+    }
+
+    // A model the catalogue does not list is added, like one given limits by hand.
+    let custom = library
+        .set_model_reasoning(p.id, "custom", Some("off"))
+        .unwrap();
+    assert!(!custom.listed);
+    assert_eq!(custom.reasoning_effort.as_deref(), Some("off"));
+    assert!(library.set_model_reasoning(p.id, " ", Some("low")).is_err());
+    assert!(
+        library
+            .set_model_reasoning(trama_core::storage::Id::now_v7(), "cheap", Some("low"))
+            .is_err(),
+        "no such provider"
+    );
 }
 
 #[test]
@@ -527,6 +618,57 @@ fn a_configured_task_calls_its_model() {
     let sent = server.requests()[0].json();
     assert_eq!(sent["model"], "cheap");
     assert_eq!(sent["max_tokens"], 2000);
+}
+
+/// A task asks its model to reason as much as the user set for that model, on every call.
+#[test]
+fn a_task_asks_its_model_to_reason_as_the_user_set() {
+    let server = MockServer::start();
+    let summary = r#"{"title":"Beta","body":"Ship in May.","key_points":["May"]}"#;
+    for _ in 0..2 {
+        server.push(Reply::json(
+            200,
+            json!({"choices":[{"message":{"content":summary},"finish_reason":"stop"}]}).to_string(),
+        ));
+    }
+    let (_dir, _clock, mut library) = library();
+    let secrets = MemorySecrets::new();
+    let provider = providers::add_provider(
+        &mut library,
+        &secrets,
+        &new_provider(&server.url()),
+        Some(&Secret::new(KEY)),
+    )
+    .unwrap();
+    library
+        .replace_catalog(provider.id, &[entry("cheap", Some(100_000), Some(2000))])
+        .unwrap();
+    library
+        .set_task_model(ModelTask::Summary, provider.id, "cheap")
+        .unwrap();
+    let schema = providers::JsonSchema {
+        name: "summary".into(),
+        strict: true,
+        schema: json!({"type":"object","required":["title","body","key_points"],
+                       "properties":{"title":{"type":"string"},"body":{"type":"string"},
+                                     "key_points":{"type":"array","items":{"type":"string"}}}}),
+    };
+    let ask = |library: &Library| {
+        providers::task_client(library, &secrets, ModelTask::Summary, config_default_cap())
+            .unwrap()
+            .chat_structured(vec![Message::user("Summarize the meeting")], &schema, None)
+            .unwrap();
+    };
+
+    ask(&library);
+    library
+        .set_model_reasoning(provider.id, "cheap", Some("low"))
+        .unwrap();
+    ask(&library);
+
+    let requests = server.requests();
+    assert!(requests[0].json().get("reasoning_effort").is_none());
+    assert_eq!(requests[1].json()["reasoning_effort"], "low");
 }
 
 #[test]

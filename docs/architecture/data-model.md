@@ -600,6 +600,7 @@ A model offered by a provider, read from its catalogue (`GET /models`) or added 
 | `context_tokens`, `max_output_tokens` | Limits read from the catalogue, when the provider exposes them |
 | `context_tokens_override`, `max_output_tokens_override` | Limits set by the user; they win over the catalogue |
 | `input_price_micros`, `output_price_micros` | Prices set by the user, per million prompt and reply tokens, in millionths of the currency unit (3 dollars per million tokens is `3000000`); empty when unknown. Reading the catalogue again never touches them |
+| `reasoning_effort` | How much the user asks the model to reason (#415): one short word in the provider's own vocabulary, sent with every request to the model; `NULL` sends nothing and the model decides ([AI providers](providers.md)) |
 | `updated_at` | Bookkeeping |
 
 Limits are never hard-coded ([A4](../principles.md#a4--llm-calls-are-robust-from-day-one)):

@@ -151,6 +151,10 @@ settings-model-output = Longest reply (tokens)
 settings-model-from-catalog = { $value } in the catalogue
 settings-model-input-price = Price per million prompt tokens
 settings-model-output-price = Price per million reply tokens
+settings-model-reasoning = Reasoning
+settings-model-reasoning-desc = How much the model thinks before it answers, in the word its provider uses: for example low, medium or high, and off, none or minimal to turn it down. It is sent with every request. Empty: the model decides. Less reasoning is faster and costs less; “Check this model” tells whether the result holds.
+# In the row of a model that has one. $level is the provider's word, for example "low".
+settings-model-reasoning-set = Reasoning { $level }
 settings-model-dialog-hint = Leave a field empty to use the catalogue's value, or to leave the price unknown. Prices are only used to track costs.
 
 settings-group-tasks = Model per task

@@ -680,6 +680,7 @@ describe('SettingsScreen safeguards', () => {
           maxOutputTokensOverride: null,
           inputPriceMicros: 150_000,
           outputPriceMicros: null,
+          reasoningEffort: null,
           calibrated: false,
           recommendedFor: [],
         },
@@ -712,6 +713,7 @@ describe('SettingsScreen safeguards', () => {
       maxOutputTokensOverride: null,
       inputPriceMicros: null,
       outputPriceMicros: null,
+      reasoningEffort: null,
       calibrated,
       recommendedFor: calibrated ? ['extraction'] : [],
     });
@@ -749,6 +751,38 @@ describe('SettingsScreen safeguards', () => {
     );
   });
 
+  it('says in the row of a model how much it is asked to reason, when it is', async () => {
+    const model = (modelId: string, reasoningEffort: string | null): ProviderModel => ({
+      modelId,
+      listed: true,
+      catalogContextTokens: 131_072,
+      catalogMaxOutputTokens: null,
+      contextTokensOverride: null,
+      maxOutputTokensOverride: null,
+      inputPriceMicros: null,
+      outputPriceMicros: null,
+      reasoningEffort,
+      calibrated: false,
+      recommendedFor: [],
+    });
+    const provider: Provider = {
+      id: '0190b1c2-0000-7000-8000-000000000005',
+      name: 'Local',
+      baseUrl: 'http://127.0.0.1:8080/v1',
+      needsKey: false,
+      hasKey: false,
+      catalogFetchedAt: null,
+      models: [model('thinker', 'low'), model('plain', null)],
+    };
+    mockShell({ list_providers: () => [provider] });
+    const user = renderSettings();
+    await user.click(await screen.findByRole('tab', { name: 'Providers and models' }));
+    await user.click(await screen.findByRole('button', { name: '2 models' }));
+    const row = (id: string) => screen.getByText(id).closest('li') as HTMLElement;
+    expect(within(row('thinker')).getByText('Reasoning low')).toBeInTheDocument();
+    expect(within(row('plain')).queryByText(/Reasoning/)).not.toBeInTheDocument();
+  });
+
   it('chooses the model that writes the pages of projects and people', async () => {
     const provider: Provider = {
       id: '0190b1c2-0000-7000-8000-000000000004',
@@ -767,6 +801,7 @@ describe('SettingsScreen safeguards', () => {
           maxOutputTokensOverride: null,
           inputPriceMicros: null,
           outputPriceMicros: null,
+          reasoningEffort: null,
           calibrated: false,
           recommendedFor: [],
         },

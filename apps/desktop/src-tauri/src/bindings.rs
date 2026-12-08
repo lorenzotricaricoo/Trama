@@ -299,6 +299,7 @@ pub(crate) mod unions {
             RateLimited = "rate_limited",
             AuthFailed = "auth_failed",
             BadRequest = "bad_request",
+            ReasoningRejected = "reasoning_rejected",
             ServerError = "server_error",
             InvalidResponse = "invalid_response",
             Truncated = "truncated",

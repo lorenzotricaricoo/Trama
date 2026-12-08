@@ -325,7 +325,8 @@ pub fn check_budget(library: &Library, model: &ProviderModel) -> Result<(), Prov
 
 /// The client for the model chosen for `task`. Fails with `no_model_for_task` if none is
 /// chosen, `limits_unknown` if its context window is unknown, `missing_key` if the key
-/// is not in the Keychain, and as [`check_budget`] does.
+/// is not in the Keychain, and as [`check_budget`] does. It asks the model to reason as
+/// much as the user set for it (`ProviderModel::reasoning_effort`).
 pub fn task_client(
     library: &Library,
     secrets: &dyn SecretStore,
@@ -348,7 +349,8 @@ pub fn task_client(
         ));
     }
     check_budget(library, &model)?;
-    let client = client_for(&provider, secrets, config)?;
+    let client = client_for(&provider, secrets, config)?
+        .with_reasoning_effort(model.reasoning_effort.clone());
     Ok(TaskModelClient {
         task,
         provider,

@@ -126,6 +126,8 @@ on the real test sources is what closes each one.
   the result said in plain words (#375). Not yet tried on a real provider.
 - Results of runs kept as files a command compares, and a runner that asks as the app
   does (#376). The thresholds are measured again with them.
+- How much a model reasons, chosen per model in Settings (#415). Tried on a local model,
+  not on a paid one.
 
 Then:
 
@@ -189,5 +191,5 @@ platform. The hand-over itself is not started.
 | The calendar: the meeting's name, who was there, starting the recording | Yes, reading the computer's calendar first |
 | The people already known given to the extraction; one call per meeting instead of parts and a filter; confidence computed from evidence instead of asked to the model | Each needs a paid run on real meetings to be judged: try them in that order |
 | Cheaper pages: they are about 85% of what a meeting costs | Try the small model and a smaller edit of the previous text, measured on the same run |
-| The model's hidden reasoning in the curator's calls | Measure what it costs first, then limit it |
+| The model's hidden reasoning in the curator's calls | **Decided, 8 December 2026:** a reasoning level per model, set by the user (#415). Measured on a local model: 80% of the output tokens at its default; on the cloud models it is still to measure |
 | Vectors and a chat over the library | Together, after the curator converges |

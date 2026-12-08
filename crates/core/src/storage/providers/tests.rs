@@ -63,6 +63,7 @@ fn overrides_win_over_the_catalogue() {
             max_output_tokens: Some(20),
         },
         prices: ModelPrices::default(),
+        reasoning_effort: None,
         updated_at: 0,
     };
     assert_eq!(

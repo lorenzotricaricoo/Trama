@@ -20,6 +20,9 @@ pub mod error_code {
     pub const NOT_FOUND: &str = "not_found";
     /// The provider refused the request as invalid (HTTP 400, 413, 422).
     pub const BAD_REQUEST: &str = "bad_request";
+    /// The provider refused the reasoning level the user set for the model (a `bad_request`
+    /// that names the reasoning, to a request that asked for one).
+    pub const REASONING_REJECTED: &str = "reasoning_rejected";
     /// The provider failed (HTTP 5xx) on every attempt.
     pub const SERVER_ERROR: &str = "server_error";
     /// The reply was not the JSON the API promises.
@@ -66,6 +69,7 @@ pub mod error_code {
         AUTH_FAILED,
         NOT_FOUND,
         BAD_REQUEST,
+        REASONING_REJECTED,
         SERVER_ERROR,
         INVALID_RESPONSE,
         TRUNCATED,
@@ -110,6 +114,8 @@ pub enum ErrorKind {
     AuthFailed,
     NotFound,
     BadRequest,
+    /// The provider refused the model's reasoning level: the user changes it in Settings.
+    ReasoningRejected,
     Server {
         status: u16,
     },
@@ -171,6 +177,7 @@ impl ProviderError {
             ErrorKind::AuthFailed => AUTH_FAILED,
             ErrorKind::NotFound => NOT_FOUND,
             ErrorKind::BadRequest => BAD_REQUEST,
+            ErrorKind::ReasoningRejected => REASONING_REJECTED,
             ErrorKind::Server { .. } => SERVER_ERROR,
             ErrorKind::InvalidResponse => INVALID_RESPONSE,
             ErrorKind::Truncated => TRUNCATED,

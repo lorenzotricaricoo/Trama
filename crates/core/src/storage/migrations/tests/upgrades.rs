@@ -106,32 +106,86 @@ const PHASE_1_TABLES: &[(&str, &str)] = &[
     ("model_usage", "id"),
 ];
 
+/// The rows of the phase 1 tables: for each table its columns by name, then every row.
+type Dump = Vec<(String, Vec<String>, Vec<Vec<rusqlite::types::Value>>)>;
+
+/// Opening the library stores when the curator first saw it (#87), and gives the library
+/// its identifier (#379): neither was in the library before.
+fn dump_filter(table: &str) -> &'static str {
+    if table == "setting" {
+        "WHERE key NOT IN ('curator.since', 'library.id')"
+    } else {
+        ""
+    }
+}
+
+/// The rows of `table` in `columns` (every column when `None`), in the order of `order`.
+fn dump_table(
+    conn: &Connection,
+    table: &str,
+    order: &str,
+    columns: Option<&[String]>,
+) -> (Vec<String>, Vec<Vec<rusqlite::types::Value>>) {
+    let wanted = columns.map_or_else(|| "*".to_owned(), |columns| columns.join(", "));
+    let filter = dump_filter(table);
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT {wanted} FROM {table} {filter} ORDER BY {order}"
+        ))
+        .unwrap();
+    let names: Vec<String> = stmt.column_names().map(str::to_owned).collect();
+    let rows = stmt
+        .query_map([], |row| {
+            (0..names.len())
+                .map(|i| row.get(i))
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    (names, rows)
+}
+
 /// Every row of the phase 1 tables, column by column.
-fn dump(conn: &Connection) -> Vec<(String, Vec<Vec<rusqlite::types::Value>>)> {
+fn dump(conn: &Connection) -> Dump {
     PHASE_1_TABLES
         .iter()
         .map(|(table, order)| {
-            // Opening the library stores when the curator first saw it (#87), and gives
-            // the library its identifier (#379).
-            let filter = if *table == "setting" {
-                "WHERE key NOT IN ('curator.since', 'library.id')"
-            } else {
-                ""
-            };
-            let mut stmt = conn
-                .prepare(&format!("SELECT * FROM {table} {filter} ORDER BY {order}"))
-                .unwrap();
-            let columns = stmt.column_count();
-            let rows = stmt
-                .query_map([], |row| {
-                    (0..columns)
-                        .map(|i| row.get(i))
-                        .collect::<rusqlite::Result<Vec<_>>>()
-                })
-                .unwrap()
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .unwrap();
-            (table.to_string(), rows)
+            let (columns, rows) = dump_table(conn, table, order, None);
+            (table.to_string(), columns, rows)
+        })
+        .collect()
+}
+
+/// The phase 1 tables after an upgrade, read in the columns they had `before`, so the two
+/// dumps compare value by value. A later migration may add a column to one of these tables
+/// (0016 added the reasoning of a model): a row from before holds nothing in it, which is
+/// checked here, so an upgrade can neither lose what was there nor invent what was not.
+fn dump_like(conn: &Connection, before: &Dump) -> Dump {
+    PHASE_1_TABLES
+        .iter()
+        .zip(before)
+        .map(|((table, order), (_, columns, _))| {
+            let (now, _) = dump_table(conn, table, order, None);
+            for added in now.iter().filter(|column| !columns.contains(column)) {
+                let filter = dump_filter(table);
+                let glue = if filter.is_empty() { "WHERE" } else { "AND" };
+                let filled: i64 = conn
+                    .query_row(
+                        &format!(
+                            "SELECT COUNT(*) FROM {table} {filter} {glue} {added} IS NOT NULL"
+                        ),
+                        [],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    filled, 0,
+                    "{table}.{added} is empty in the rows from before"
+                );
+            }
+            let (columns, rows) = dump_table(conn, table, order, Some(columns));
+            (table.to_string(), columns, rows)
         })
         .collect()
 }
@@ -147,11 +201,11 @@ fn a_phase_1_library_upgrades_without_losing_anything() {
         conn.execute_batch(PHASE_1_DATA).unwrap();
         dump(&conn)
     };
-    assert!(before.iter().all(|(_, rows)| !rows.is_empty()));
+    assert!(before.iter().all(|(_, _, rows)| !rows.is_empty()));
 
     let library = super::super::super::Library::open(dir.path()).unwrap();
     assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
-    assert_eq!(dump(&library.conn), before);
+    assert_eq!(dump_like(&library.conn, &before), before);
     let integrity: String = library
         .conn
         .query_row("PRAGMA integrity_check", [], |row| row.get(0))
@@ -575,7 +629,7 @@ fn a_0_2_1_library_gains_curation_replies_and_keeps_its_data() {
 
     let library = super::super::super::Library::open(dir.path()).unwrap();
     assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
-    assert_eq!(dump(&library.conn), before);
+    assert_eq!(dump_like(&library.conn, &before), before);
     let count = |table: &str| -> i64 {
         library
             .conn
@@ -912,4 +966,57 @@ fn paths_with_slashes_are_not_changed() {
     let before = dump(&conn);
     migrate(&mut conn, MIGRATIONS).unwrap();
     assert_eq!(dump(&conn), before);
+}
+
+/// The schema before the migration that adds the reasoning of a model
+/// (0016_model_reasoning), found by its text so that it holds if the migration is
+/// renumbered.
+fn before_model_reasoning() -> usize {
+    MIGRATIONS
+        .iter()
+        .position(|script| script.contains("How much a model is asked to reason"))
+        .unwrap()
+}
+
+/// A model configured before #415 keeps its limits and prices and asks for no reasoning:
+/// nothing is sent, as before. The new column takes one short word, or nothing.
+#[test]
+fn models_from_before_keep_their_settings_and_ask_for_no_reasoning() {
+    let mut conn = memory();
+    migrate(&mut conn, &MIGRATIONS[..before_model_reasoning()]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO provider (id, name, base_url, key_ref, catalog_fetched_at, created_at, updated_at)
+         VALUES ('p1', 'Local', 'http://localhost:1/v1', NULL, NULL, 1, 1);
+         INSERT INTO provider_model (provider_id, model_id, listed, context_tokens,
+             max_output_tokens, context_tokens_override, max_output_tokens_override,
+             updated_at, input_price_micros, output_price_micros)
+         VALUES ('p1', 'm', 1, 1000, 100, 2000, NULL, 1, 5, 7);",
+    )
+    .unwrap();
+
+    migrate(&mut conn, MIGRATIONS).unwrap();
+    let kept: (i64, Option<i64>, i64, i64, Option<String>) = conn
+        .query_row(
+            "SELECT context_tokens_override, max_output_tokens_override, input_price_micros,
+                    output_price_micros, reasoning_effort
+             FROM provider_model WHERE provider_id = 'p1' AND model_id = 'm'",
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(kept, (2000, None, 5, 7, None));
+
+    let set = |word: &str| conn.execute("UPDATE provider_model SET reasoning_effort = ?1", [word]);
+    assert_eq!(set("low").unwrap(), 1);
+    assert!(set("").is_err(), "an empty word is not a level");
+    assert!(set(&"x".repeat(33)).is_err(), "nor is a long text");
+    assert_eq!(set(&"x".repeat(32)).unwrap(), 1);
 }

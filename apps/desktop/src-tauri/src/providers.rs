@@ -9,7 +9,7 @@ use trama_core::jobs::lock;
 use trama_core::providers::{self, ClientConfig, Keychain, ProviderError, Secret, SecretStore};
 use trama_core::storage::{
     Id, ModelLimits, ModelPrices, ModelTask, NewProvider, Provider, ProviderModel,
-    check_provider_input,
+    check_provider_input, reasoning_effort_word,
 };
 
 use crate::command::{CommandError, CommandResult, blocking, core};
@@ -32,6 +32,9 @@ pub struct ModelPayload {
     pub max_output_tokens_override: Option<u32>,
     pub input_price_micros: Option<u64>,
     pub output_price_micros: Option<u64>,
+    /// How much the user asks it to reason, in the provider's own word; `None` when the
+    /// model decides.
+    pub reasoning_effort: Option<String>,
     /// Whether the curator's review thresholds are calibrated for it
     /// (`trama_core::curator::thresholds`, which also knows `claude-haiku-5-5*`).
     pub calibrated: bool,
@@ -51,6 +54,7 @@ impl From<&ProviderModel> for ModelPayload {
             max_output_tokens_override: model.overrides.max_output_tokens,
             input_price_micros: model.prices.input_micros,
             output_price_micros: model.prices.output_micros,
+            reasoning_effort: model.reasoning_effort.clone(),
             calibrated: thresholds::is_calibrated(&model.model_id),
             recommended_for: ModelTask::ALL
                 .iter()
@@ -133,7 +137,7 @@ impl ProviderInput {
     }
 }
 
-/// Limits and prices the user set for a model; `None` clears one.
+/// Limits, prices and reasoning the user set for a model; `None` clears one.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +148,8 @@ pub struct ModelSettingsInput {
     pub max_output_tokens: Option<u32>,
     pub input_price_micros: Option<u64>,
     pub output_price_micros: Option<u64>,
+    /// The word sent to the provider as `reasoning_effort`; `None` or empty sends nothing.
+    pub reasoning_effort: Option<String>,
 }
 
 /// A provider error as a code for the frontend and diagnostics.
@@ -299,7 +305,9 @@ pub async fn test_provider(app: AppHandle, id: String) -> CommandResult<Provider
     .await
 }
 
-/// Sets the limits and prices of a model, adding it if the catalogue doesn't list it.
+/// Sets the limits, the prices and the reasoning of a model, adding it if the catalogue
+/// doesn't list it. A reasoning that is not one short word is refused before anything is
+/// saved.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn set_model_settings(
@@ -308,6 +316,8 @@ pub async fn set_model_settings(
 ) -> CommandResult<ModelPayload> {
     blocking(app, move |app| {
         let provider_id = parse_id(&input.provider_id)?;
+        let effort =
+            reasoning_effort_word(input.reasoning_effort.as_deref()).map_err(storage_code)?;
         let core = core(app)?;
         let mut library = lock(&core.library);
         library
@@ -320,7 +330,7 @@ pub async fn set_model_settings(
                 },
             )
             .map_err(storage_code)?;
-        let model = library
+        library
             .set_model_prices(
                 provider_id,
                 &input.model_id,
@@ -329,6 +339,9 @@ pub async fn set_model_settings(
                     output_micros: input.output_price_micros,
                 },
             )
+            .map_err(storage_code)?;
+        let model = library
+            .set_model_reasoning(provider_id, &input.model_id, effort.as_deref())
             .map_err(storage_code)?;
         Ok(ModelPayload::from(&model))
     })
@@ -436,6 +449,7 @@ mod tests {
                 catalog: ModelLimits::default(),
                 overrides: ModelLimits::default(),
                 prices: ModelPrices::default(),
+                reasoning_effort: None,
                 updated_at: 0,
             })
         };

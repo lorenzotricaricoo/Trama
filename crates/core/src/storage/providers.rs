@@ -121,6 +121,10 @@ pub struct ProviderModel {
     pub overrides: ModelLimits,
     /// Prices set by the user.
     pub prices: ModelPrices,
+    /// How much the user asks the model to reason: the word sent to the provider as
+    /// `reasoning_effort` with every request (`low`, `high`, `off`, as the provider names
+    /// its levels). `None` sends nothing and the model decides.
+    pub reasoning_effort: Option<String>,
     pub updated_at: Timestamp,
 }
 
@@ -152,7 +156,7 @@ const PROVIDER_COLUMNS: &str =
 
 const MODEL_COLUMNS: &str = "provider_id, model_id, listed, context_tokens, max_output_tokens, \
      context_tokens_override, max_output_tokens_override, updated_at, input_price_micros, \
-     output_price_micros";
+     output_price_micros, reasoning_effort";
 
 fn provider_row(row: &Row<'_>) -> rusqlite::Result<Provider> {
     Ok(Provider {
@@ -190,6 +194,7 @@ fn model_row(row: &Row<'_>) -> rusqlite::Result<ProviderModel> {
             input_micros: price_column(row, 8)?,
             output_micros: price_column(row, 9)?,
         },
+        reasoning_effort: row.get(10)?,
         updated_at: row.get(7)?,
     })
 }
@@ -216,6 +221,30 @@ pub mod provider_input_error {
 
     /// Every code, for the translation tests.
     pub const ALL: &[&str] = &[NAME_REQUIRED, URL_SCHEME, URL_INVALID, URL_INSECURE];
+}
+
+/// The longest word a provider is sent as `reasoning_effort`.
+const REASONING_EFFORT_MAX: usize = 32;
+
+/// The word to store for a model's reasoning: trimmed and in lower case, `None` when there
+/// is none. Providers name their levels differently (`low`, `high`, `off`, `none`,
+/// `minimal`, `xhigh`), so any short word of letters, digits, `-` and `_` is kept; anything
+/// else is not a level and is refused.
+pub fn reasoning_effort_word(effort: Option<&str>) -> Result<Option<String>> {
+    let word = effort.map(str::trim).filter(|word| !word.is_empty());
+    let Some(word) = word else {
+        return Ok(None);
+    };
+    let short = word.len() <= REASONING_EFFORT_MAX;
+    let plain = word
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !(short && plain) {
+        return Err(StorageError::Invalid(
+            "a reasoning effort is one short word",
+        ));
+    }
+    Ok(Some(word.to_ascii_lowercase()))
 }
 
 /// Checks a provider's name and URL as [`Library::add_provider`] does, and says what is
@@ -564,6 +593,38 @@ impl Library {
                  output_price_micros = excluded.output_price_micros,
                  updated_at = excluded.updated_at",
             params![provider_id.to_string(), model_id, input, output, now],
+        )?;
+        let model = load_model(&tx, provider_id, model_id)?;
+        tx.commit()?;
+        Ok(model)
+    }
+
+    /// Sets how much a model is asked to reason (`None` or an empty word: the model
+    /// decides). The word is the provider's own and is sent as it is, so it is only checked
+    /// to be one short word ([`reasoning_effort_word`]). A model the catalogue doesn't list
+    /// is added, as [`Library::set_model_overrides`] does.
+    pub fn set_model_reasoning(
+        &mut self,
+        provider_id: Id,
+        model_id: &str,
+        effort: Option<&str>,
+    ) -> Result<ProviderModel> {
+        let model_id = model_id.trim();
+        if model_id.is_empty() {
+            return Err(StorageError::Invalid("a model needs an id"));
+        }
+        let effort = reasoning_effort_word(effort)?;
+        let now = self.now();
+        let tx = self.conn.savepoint()?;
+        load_provider(&tx, provider_id)?;
+        tx.execute(
+            "INSERT INTO provider_model (provider_id, model_id, listed, reasoning_effort,
+                 updated_at)
+             VALUES (?1, ?2, 0, ?3, ?4)
+             ON CONFLICT (provider_id, model_id) DO UPDATE SET
+                 reasoning_effort = excluded.reasoning_effort,
+                 updated_at = excluded.updated_at",
+            params![provider_id.to_string(), model_id, effort, now],
         )?;
         let model = load_model(&tx, provider_id, model_id)?;
         tx.commit()?;

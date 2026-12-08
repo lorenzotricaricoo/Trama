@@ -36,6 +36,7 @@ const model = (modelId: string): ProviderModel => ({
   maxOutputTokensOverride: null,
   inputPriceMicros: null,
   outputPriceMicros: null,
+  reasoningEffort: null,
   calibrated: modelId in RECOMMENDED_FOR,
   recommendedFor: RECOMMENDED_FOR[modelId] ?? [],
 });

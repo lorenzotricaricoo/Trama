@@ -246,6 +246,7 @@ fn run(args: Args) -> Result<(), String> {
             catalog: limits,
             overrides: ModelLimits::default(),
             prices: ModelPrices::default(),
+            reasoning_effort: None,
             updated_at: 0,
         },
         client,
