@@ -113,7 +113,7 @@ pub fn actions(library: &Library, filter: &ActionsFilter) -> ViewResult<ActionsV
     let entries: Vec<ItemWithEvidence> = if filter.closed {
         let mut closed = library.items(&of(ItemState::Done))?;
         closed.extend(library.items(&of(ItemState::Dropped))?);
-        closed.sort_by(|a, b| (a.item.created_at, a.item.id).cmp(&(b.item.created_at, b.item.id)));
+        closed.sort_by_key(|entry| (entry.item.created_at, entry.item.id));
         closed
     } else {
         library.items(&of(ItemState::Open))?
