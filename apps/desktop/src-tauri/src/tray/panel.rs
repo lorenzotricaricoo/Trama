@@ -198,6 +198,10 @@ fn state_of(model: &super::Model) -> TrayPanelState {
 /// and open it again. So the press records whether it found the panel open, or hidden a
 /// moment before by the loss of focus, and the release follows the press. On macOS the
 /// click leaves the focus where it is: the press finds the panel open, and closes it.
+///
+/// Windows says a double click with an event of its own for the second press (#424). The
+/// first click opened the panel, so the second must not close it: its release leaves the
+/// panel open, shown again if that press took the focus from it. macOS says two clicks.
 #[cfg(any(windows, target_os = "macos", test))]
 #[derive(Debug, Default)]
 struct Toggle {
@@ -205,6 +209,18 @@ struct Toggle {
     blurred_at: Option<Instant>,
     /// The press of the click under way found the panel open.
     closing: bool,
+    /// The press of the click under way is the second of a double click.
+    again: bool,
+}
+
+/// What a click on the icon does to the panel, known when the button comes up.
+#[cfg(any(windows, target_os = "macos", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Click {
+    Opens,
+    Closes,
+    /// The panel stays as it is: open.
+    Keeps,
 }
 
 #[cfg(any(windows, target_os = "macos", test))]
@@ -214,18 +230,30 @@ impl Toggle {
         self.blurred_at = Some(now);
     }
 
-    /// The button went down on the icon (a double click counts as its second press).
+    /// The button went down on the icon.
     fn pressed(&mut self, visible: bool, now: Instant) {
         let just_hidden = self
             .blurred_at
             .is_some_and(|at| now.saturating_duration_since(at) <= PRESS_AFTER_BLUR);
         self.closing = visible || just_hidden;
+        self.again = false;
     }
 
-    /// The button came up: whether the click opens the panel. Otherwise it closes it.
-    fn released(&mut self, visible: bool) -> bool {
+    /// The button went down for the second time of a double click.
+    fn pressed_again(&mut self) {
+        self.closing = false;
+        self.again = true;
+    }
+
+    /// The button came up: what the click does to the panel.
+    fn released(&mut self, visible: bool) -> Click {
         let closing = std::mem::take(&mut self.closing);
-        !closing && !visible
+        let again = std::mem::take(&mut self.again);
+        match (again, closing, visible) {
+            (true, _, true) => Click::Keeps,
+            (true, _, false) | (false, false, false) => Click::Opens,
+            (false, ..) => Click::Closes,
+        }
     }
 }
 
@@ -598,6 +626,8 @@ pub(super) fn on_icon_event<R: Runtime>(app: &AppHandle<R>, event: &tauri::tray:
     /// What the pointer did on the icon.
     enum Did<'a> {
         Pressed,
+        /// The second press of a double click, as Windows says it.
+        PressedAgain,
         /// A release says where the icon is.
         Released(&'a tauri::Rect),
         /// The right button went down: the system's menu opens.
@@ -609,11 +639,11 @@ pub(super) fn on_icon_event<R: Runtime>(app: &AppHandle<R>, event: &tauri::tray:
             button: MouseButton::Left,
             button_state: MouseButtonState::Down,
             ..
-        }
-        | TrayIconEvent::DoubleClick {
+        } => Did::Pressed,
+        TrayIconEvent::DoubleClick {
             button: MouseButton::Left,
             ..
-        } => Did::Pressed,
+        } => Did::PressedAgain,
         TrayIconEvent::Click {
             button: MouseButton::Left,
             button_state: MouseButtonState::Up,
@@ -652,12 +682,20 @@ pub(super) fn on_icon_event<R: Runtime>(app: &AppHandle<R>, event: &tauri::tray:
             }
             return;
         }
+        Did::PressedAgain => {
+            lock(&panel.toggle).pressed_again();
+            return;
+        }
         Did::Released(rect) => rect,
     };
-    let opens = lock(&panel.toggle).released(visible);
-    if !opens {
-        dismiss(app);
-        return;
+    let click = lock(&panel.toggle).released(visible);
+    match click {
+        Click::Opens => {}
+        Click::Closes => {
+            dismiss(app);
+            return;
+        }
+        Click::Keeps => return,
     }
     // Read again what it shows: the list of meetings is as fresh as the click.
     super::refresh(app);
