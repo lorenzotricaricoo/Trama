@@ -13,9 +13,11 @@ export-summary = Summary
 export-key-points = Key points
 export-from-meeting = Found in this meeting
 export-from-note = Found in this note
+export-from-document = Found in this document
 export-transcript = Transcript
 export-no-transcript = No transcript yet.
 export-text = Text
+export-original = Original file
 export-overview = Overview
 export-description = Description
 export-decisions = Decisions
@@ -45,6 +47,7 @@ export-item-state = { $state ->
 }
 export-source-kind = { $kind ->
     [meeting] meeting
+    [document] document
    *[note] note
 }
 export-untitled-meeting = Meeting of { $date }

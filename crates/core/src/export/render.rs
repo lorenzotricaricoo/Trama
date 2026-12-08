@@ -20,6 +20,8 @@ pub struct Links {
     pub sources: HashMap<String, String>,
     pub projects: HashMap<String, String>,
     pub people: HashMap<String, String>,
+    /// The copy of a document's file, by the document's id (#433).
+    pub originals: HashMap<String, String>,
 }
 
 /// `text` (already escaped) as a link to `path`, or as it is without one. The paths are
@@ -409,6 +411,12 @@ pub fn render_source(doc: &SourceDoc, format: &Format, links: &Links) -> String 
         format.t("export-people"),
         people_names(format, &doc.people, links),
     ));
+    if let Some(file) = &doc.file {
+        rows.push((
+            format.t("export-original"),
+            linked(safe_inline(&file.file_name), links.originals.get(&row.id)),
+        ));
+    }
     lines.extend(facts(rows));
     lines.push(String::new());
 
@@ -433,7 +441,11 @@ pub fn render_source(doc: &SourceDoc, format: &Format, links: &Links) -> String 
         section(&mut lines, &format.t("export-summary"), body);
     }
 
-    if let Some(text) = &doc.text {
+    // A document's text was read from a file someone else wrote: kept as text, as a
+    // summary is, so nothing in it hides where it points.
+    if let Some(text) = doc.text.as_ref().filter(|_| row.kind == "document") {
+        section(&mut lines, &format.t("export-text"), safe_block(text));
+    } else if let Some(text) = &doc.text {
         let body: Vec<String> = text
             .replace("\r\n", "\n")
             .trim()
@@ -443,10 +455,10 @@ pub fn render_source(doc: &SourceDoc, format: &Format, links: &Links) -> String 
         section(&mut lines, &format.t("export-text"), body);
     }
 
-    let found = if meeting {
-        "export-from-meeting"
-    } else {
-        "export-from-note"
+    let found = match row.kind {
+        "meeting" => "export-from-meeting",
+        "document" => "export-from-document",
+        _ => "export-from-note",
     };
     section(
         &mut lines,

@@ -13,7 +13,7 @@ use trama_core::export::{
     render_project, render_source, source_doc,
 };
 use trama_core::knowledge::views::ViewError;
-use trama_core::storage::{ItemFilter, KeyPoint, NewSummary, Role};
+use trama_core::storage::{ItemFilter, KeyPoint, NewDocument, NewSummary, Role, original_path};
 
 use super::*;
 
@@ -282,6 +282,122 @@ fn the_bundle_holds_the_library_and_a_manifest_that_checks_it() {
     assert_eq!(keys["evidence"].as_array().unwrap().len(), 2);
     assert_eq!(keys["evidence"][0]["atMs"], 180_000);
     assert!(keys["evidence"][0]["sourceId"].is_string());
+}
+
+/// A document goes in as its text, with the copy of its file beside it; one whose copy
+/// is gone goes in as its text alone (#433).
+#[test]
+fn a_document_goes_with_the_copy_of_its_file() {
+    let mut f = library();
+    let now = f.library.now();
+    let mut add = |title: &str, text: &str, sha: char, keep: bool| {
+        let id = uuid::Uuid::now_v7();
+        let original = original_path(id, "docx");
+        if keep {
+            let dir = f.library.root().join(Library::document_dir(id));
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(f.library.root().join(&original), b"PK fake offer").unwrap();
+        }
+        f.library
+            .import_document(&NewDocument {
+                id,
+                title,
+                text,
+                format: "docx",
+                file_name: &format!("{title}.docx"),
+                file_bytes: 13,
+                sha256: &sha.to_string().repeat(64),
+                original_path: Some(&original),
+                occurred_at: now,
+            })
+            .unwrap()
+            .unwrap()
+    };
+    let offer = add(
+        "Supplier offer",
+        "The quote comes on Friday.\n\nSee [the terms](https://evil.example).",
+        'c',
+        true,
+    );
+    let contract = add("Old contract", "Signed in March.", 'd', false);
+    let (_dir, library) = shared(f);
+    let parent = tempfile::TempDir::new().unwrap();
+    let report = export_library(
+        &library,
+        parent.path(),
+        &format("en"),
+        &mut |_| {},
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+
+    let counts = report.counts;
+    assert_eq!((counts.meetings, counts.notes, counts.documents), (2, 2, 2));
+    let documents: Vec<String> = files_under(&report.path)
+        .into_iter()
+        .filter(|path| path.starts_with("documents/"))
+        .collect();
+    assert_eq!(
+        documents,
+        [
+            "documents/2027-01-15-old-contract.md",
+            "documents/2027-01-15-supplier-offer.docx",
+            "documents/2027-01-15-supplier-offer.md",
+        ]
+    );
+    assert_eq!(
+        std::fs::read(report.path.join("documents/2027-01-15-supplier-offer.docx")).unwrap(),
+        b"PK fake offer"
+    );
+
+    let page = std::fs::read_to_string(report.path.join("documents/2027-01-15-supplier-offer.md"))
+        .unwrap();
+    assert!(
+        page.contains(
+            "- Original file: [Supplier offer.docx](../documents/2027-01-15-supplier-offer.docx)"
+        ),
+        "{page}"
+    );
+    assert!(page.contains("The quote comes on Friday."), "{page}");
+    // A link in the text stays text.
+    assert!(page.contains("\\[the terms\\]"), "{page}");
+    let lost =
+        std::fs::read_to_string(report.path.join("documents/2027-01-15-old-contract.md")).unwrap();
+    assert!(
+        lost.contains("- Original file: Old contract.docx\n"),
+        "{lost}"
+    );
+
+    let sources: Value = serde_json::from_str(
+        &std::fs::read_to_string(report.path.join("data/sources.json")).unwrap(),
+    )
+    .unwrap();
+    let record = |id: Id| {
+        sources
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|source| source["id"] == id.to_string())
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(record(offer.id)["kind"], "document");
+    assert_eq!(
+        record(offer.id)["original"],
+        "documents/2027-01-15-supplier-offer.docx"
+    );
+    assert!(record(contract.id)["original"].is_null());
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(report.path.join("manifest.json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["counts"]["documents"], 2);
+    assert!(
+        manifest["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|file| file["path"] == "documents/2027-01-15-supplier-offer.docx")
+    );
 }
 
 /// How long the export of a large library takes, and the longest step, which bounds how

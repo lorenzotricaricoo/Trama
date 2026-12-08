@@ -64,6 +64,7 @@ pub struct ExportProgressPayload {
 pub struct ExportCountsPayload {
     pub meetings: u32,
     pub notes: u32,
+    pub documents: u32,
     pub projects: u32,
     pub people: u32,
     pub items: u32,
@@ -343,6 +344,7 @@ fn payload(report: &export::ExportReport) -> ExportPayload {
         counts: ExportCountsPayload {
             meetings: counts.meetings,
             notes: counts.notes,
+            documents: counts.documents,
             projects: counts.projects,
             people: counts.people,
             items: counts.items,

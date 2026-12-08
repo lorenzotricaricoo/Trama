@@ -448,7 +448,7 @@ settings-backups-failed = Non riesco a leggere le copie di sicurezza.
 ## Esportare la libreria (Impostazioni › Dati e privacy › Esportazione, #388)
 
 settings-group-export = Esportazione
-settings-export-desc = Una copia di quello che sa Trama in file che puoi leggere anche senza Trama, nella cartella che scegli: un file Markdown per ogni meeting, nota, progetto e persona, la conoscenza in JSON e l'elenco di tutti i file con il loro checksum.
+settings-export-desc = Una copia di quello che sa Trama in file che puoi leggere anche senza Trama, nella cartella che scegli: un file Markdown per ogni meeting, nota, documento, progetto e persona, una copia del file di ogni documento, la conoscenza in JSON e l'elenco di tutti i file con il loro checksum.
 settings-export-leaves-out = Non contiene l'audio, le chiavi dei provider né le impostazioni, e non c'entra niente di quello che è nel cestino.
 settings-export-now = Esporta la libreria…
 settings-export-cancel = Annulla
@@ -461,6 +461,10 @@ settings-export-done = Esportata in «{ $name }»: { $meetings ->
 }, { $notes ->
     [one] 1 nota
    *[other] { $notes } note
+}{ $documents ->
+    [0] {""}
+    [one] , 1 documento
+   *[other] , { $documents } documenti
 }, { $projects ->
     [one] 1 progetto
    *[other] { $projects } progetti

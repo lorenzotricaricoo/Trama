@@ -42,7 +42,8 @@ backup: 0.2.7 can no longer open it.
   file twice is imported once; a file protected by a password, damaged or with no text says
   so. A document opens on a page of its own, with its text, the facts of its file and
   *Open the original*; Sources has a *Documents* filter, and a citation opens the document
-  at its passage. Deleted for good, it takes its copy of the file with it.
+  at its passage. Deleted for good, it takes its copy of the file with it. The export of
+  the library holds each document's text, with the copy of its file beside it.
 
 - You can choose how much a model reasons before it answers
   ([#415](https://github.com/lorenzotricaricoo/Trama/issues/415)). In *Settings › Providers

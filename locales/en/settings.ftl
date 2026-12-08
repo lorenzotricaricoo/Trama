@@ -448,7 +448,7 @@ settings-backups-failed = Couldn’t read the backups.
 ## Exporting the library (Settings › Data and privacy › Export, #388)
 
 settings-group-export = Export
-settings-export-desc = A copy of what Trama knows as files you can read without it, in a folder you choose: a Markdown file for each meeting, note, project and person, the knowledge as JSON, and a list of every file with its checksum.
+settings-export-desc = A copy of what Trama knows as files you can read without it, in a folder you choose: a Markdown file for each meeting, note, document, project and person, a copy of each document’s file, the knowledge as JSON, and a list of every file with its checksum.
 settings-export-leaves-out = It leaves out the audio, the provider keys and the settings, and nothing in the trash goes in.
 settings-export-now = Export the library…
 settings-export-cancel = Cancel
@@ -461,6 +461,10 @@ settings-export-done = Exported to “{ $name }”: { $meetings ->
 }, { $notes ->
     [one] 1 note
    *[other] { $notes } notes
+}{ $documents ->
+    [0] {""}
+    [one] , 1 document
+   *[other] , { $documents } documents
 }, { $projects ->
     [one] 1 project
    *[other] { $projects } projects

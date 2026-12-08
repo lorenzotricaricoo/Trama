@@ -2,6 +2,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createBundle, createTranslate } from '../i18n/catalogs';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { ExportProgress, LibraryExport } from '../export/api';
 import { ExportGroup } from './ExportGroup';
@@ -20,7 +21,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 const DONE: LibraryExport = {
   path: '/tmp/exports/Trama export 2027-01-15',
   folderName: 'Trama export 2027-01-15',
-  counts: { meetings: 12, notes: 1, projects: 3, people: 5, items: 40, changes: 90 },
+  counts: { meetings: 12, notes: 1, documents: 0, projects: 3, people: 5, items: 40, changes: 90 },
 };
 
 /** The shell, with `export_library` answered by `run`. */
@@ -67,7 +68,9 @@ describe('Export, in Settings', () => {
   it('says what an export holds and leaves out', () => {
     mockShell(() => Promise.resolve(null));
     renderGroup();
-    expect(group()).toHaveTextContent('a Markdown file for each meeting, note, project and person');
+    expect(group()).toHaveTextContent(
+      'a Markdown file for each meeting, note, document, project and person, a copy of each document’s file',
+    );
     expect(group()).toHaveTextContent(
       'It leaves out the audio, the provider keys and the settings, and nothing in the trash goes in.',
     );
@@ -104,6 +107,21 @@ describe('Export, in Settings', () => {
 
     await user.click(within(group()).getByRole('button', { name: 'Show in folder' }));
     await waitFor(() => expect(calls.some((call) => call.cmd === 'reveal_export')).toBe(true));
+  });
+
+  it('counts the documents when the bundle holds any (#433)', () => {
+    const counts = { name: 'x', meetings: 2, notes: 1, projects: 0, people: 1 };
+    const t = createTranslate(createBundle('en'));
+    const it_ = createTranslate(createBundle('it'));
+    expect(t('settings-export-done', { ...counts, documents: 0 })).toBe(
+      'Exported to “x”: 2 meetings, 1 note, 0 projects, 1 person.',
+    );
+    expect(t('settings-export-done', { ...counts, documents: 2 })).toBe(
+      'Exported to “x”: 2 meetings, 1 note, 2 documents, 0 projects, 1 person.',
+    );
+    expect(it_('settings-export-done', { ...counts, documents: 1 })).toBe(
+      'Esportata in «x»: 2 meeting, 1 nota, 1 documento, 0 progetti, 1 persona.',
+    );
   });
 
   it('cancels a running export, and says nothing was written', async () => {

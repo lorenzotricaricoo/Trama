@@ -934,6 +934,7 @@ export type ErrorCode = "storage" | "not_found" | "invalid_id" | "invalid_operat
 export type ExportCountsPayload = {
 	meetings: number,
 	notes: number,
+	documents: number,
 	projects: number,
 	people: number,
 	items: number,
