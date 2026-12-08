@@ -66,7 +66,7 @@ import { useAppearance } from './appearance';
 import { useThemeClasses } from './useThemeClasses';
 import { useDoubtCount } from './doubts/useDoubtCount';
 import { useOverdueCount } from './knowledge/useOverdueCount';
-import { formatClock } from './i18n/dates';
+import { formatClock, useDateFormats, type DateFormats } from './i18n/dates';
 
 // Screens leave quickly towards where they came from and enter from the direction of travel.
 const stage: Variants = {
@@ -115,10 +115,23 @@ export function App({
 }
 
 /** What the window says once the library started over. */
-function startedOverMessage(t: ReturnType<typeof useI18n>['t'], done: StartedOver): string {
-  return done.kind === 'cleared'
-    ? t('settings-cleared-notice', { sources: done.sources })
-    : t('settings-deleted-notice');
+function startedOverMessage(
+  t: ReturnType<typeof useI18n>['t'],
+  formats: DateFormats,
+  done: StartedOver,
+): string {
+  switch (done.kind) {
+    case 'cleared':
+      return t('settings-cleared-notice', { sources: done.sources });
+    case 'deleted':
+      return t('settings-deleted-notice');
+    case 'restored': {
+      const date = formats.dateTime.format(done.takenAt);
+      return done.setAside === null
+        ? t('settings-restored-notice', { date })
+        : t('settings-restored-damaged-notice', { date, folder: done.setAside });
+    }
+  }
 }
 
 function Shell({
@@ -143,12 +156,13 @@ function Shell({
   const doubts = useDoubtCount();
   const overdue = useOverdueCount();
   const startupNotices = useStartupNotices();
+  const formats = useDateFormats();
   const said = useRef(false);
   useEffect(() => {
     if (startedOver === null || said.current) return;
     said.current = true;
-    notice.show(startedOverMessage(t, startedOver));
-  }, [startedOver, notice, t]);
+    notice.show(startedOverMessage(t, formats, startedOver));
+  }, [startedOver, notice, t, formats]);
   // A note that could not be saved keeps the app open, with a way out.
   useFlushBeforeQuit(() => notice.show(t('quit-unsaved')));
 

@@ -17,8 +17,9 @@
 //! `trama-backup-20261207T153012.345Z-schema13-daily.db`.
 //!
 //! **When**: before a migration changes the schema ([`OpenOptions::backups`]); at most
-//! once a day while the app runs ([`back_up_daily`]); and when the user asks
-//! ([`back_up`]). Never while a meeting records: [`Library::prepare_backup`] refuses then.
+//! once a day while the app runs ([`back_up_daily`]); when the user asks ([`back_up`]);
+//! and before a backup is restored over the library ([`super::restore`]). Never while a
+//! meeting records: [`Library::prepare_backup`] refuses then.
 //!
 //! **Where the copy is read from**: the daily and the asked-for backups read through a
 //! connection of their own, opened read-only on the library's database
@@ -30,8 +31,10 @@
 //! migration uses the connection being opened, before any migration runs.
 //!
 //! **Retention** ([`backups_to_remove`]): the newest [`KEEP_DAILY`] daily or asked-for
-//! copies and the newest [`KEEP_BEFORE_MIGRATION`] copies taken before a migration; the
-//! copy just written is never removed, nor any file that is not a Trama backup.
+//! copies, the newest [`KEEP_BEFORE_MIGRATION`] copies taken before a migration and the
+//! newest [`KEEP_BEFORE_RESTORE`] copies taken before a restore (#404), each group counted
+//! on its own; the copy just written is never removed, nor any file that is not a Trama
+//! backup.
 //!
 //! **What a backup holds**: the database only. Not the audio, the provider keys (in the
 //! Keychain), nor the app's configuration (`settings.json`).
@@ -67,6 +70,9 @@ text_enum! {
         BeforeMigration = "before_migration",
         /// The copy the user asked for.
         Manual = "manual",
+        /// The library as it was just before the user restored a backup over it
+        /// ([`super::restore`]), so the restore can be undone.
+        BeforeRestore = "before_restore",
     }
 }
 
@@ -96,6 +102,9 @@ pub fn library_backups_dir(root: &Path, library_id: Id) -> PathBuf {
 pub const KEEP_DAILY: usize = 7;
 /// Copies taken before a migration kept by [`backups_to_remove`].
 pub const KEEP_BEFORE_MIGRATION: usize = 3;
+/// Copies taken before a restore kept by [`backups_to_remove`]: a group of their own, so
+/// restoring never pushes a daily copy out.
+pub const KEEP_BEFORE_RESTORE: usize = 3;
 
 /// Start of every backup's name.
 const PREFIX: &str = "trama-backup-";
@@ -110,15 +119,20 @@ const TIME_LEN: usize = 20;
 /// `trama-backup-20261207T153012.345Z-schema13-daily.db`. Fixed-width digits, so names
 /// sort as their times do; no `:` nor any other character Windows or macOS refuse.
 pub fn backup_file_name(taken_at: Timestamp, schema_version: u32, reason: BackupReason) -> String {
-    let (year, month, day) = civil_from_days(taken_at.div_euclid(DAY_MS));
-    let in_day = taken_at.rem_euclid(DAY_MS);
-    let (hour, minute) = (in_day / 3_600_000, in_day / 60_000 % 60);
-    let (second, milli) = (in_day / 1000 % 60, in_day % 1000);
     format!(
-        "{PREFIX}{year:04}{month:02}{day:02}T{hour:02}{minute:02}{second:02}.{milli:03}Z\
-         -schema{schema_version}-{}{EXTENSION}",
+        "{PREFIX}{}-schema{schema_version}-{}{EXTENSION}",
+        time_text(taken_at),
         reason.as_str()
     )
+}
+
+/// A time as the names of the backups write it: `20261207T153012.345Z` (UTC).
+pub(super) fn time_text(at: Timestamp) -> String {
+    let (year, month, day) = civil_from_days(at.div_euclid(DAY_MS));
+    let in_day = at.rem_euclid(DAY_MS);
+    let (hour, minute) = (in_day / 3_600_000, in_day / 60_000 % 60);
+    let (second, milli) = (in_day / 1000 % 60, in_day % 1000);
+    format!("{year:04}{month:02}{day:02}T{hour:02}{minute:02}{second:02}.{milli:03}Z")
 }
 
 /// The time, schema version and reason of a backup's name; `None` for any other name,
@@ -204,19 +218,20 @@ fn newest_first(a: &Backup, b: &Backup) -> std::cmp::Ordering {
 }
 
 /// The backups the retention rule removes: all but the newest [`KEEP_DAILY`] daily or
-/// asked-for copies and the newest [`KEEP_BEFORE_MIGRATION`] copies taken before a
-/// migration. `just_written` is never among them, even when the clock was set back and
+/// asked-for copies, the newest [`KEEP_BEFORE_MIGRATION`] copies taken before a
+/// migration and the newest [`KEEP_BEFORE_RESTORE`] taken before a restore. `just_written` is never among them, even when the clock was set back and
 /// it is not the newest. Only `backups` are looked at, so only Trama's backups can go.
 pub fn backups_to_remove<'a>(backups: &'a [Backup], just_written: &Path) -> Vec<&'a Backup> {
     let mut sorted: Vec<&Backup> = backups.iter().collect();
     sorted.sort_by(|a, b| newest_first(a, b));
-    let (mut daily, mut before_migration) = (0, 0);
+    let (mut daily, mut before_migration, mut before_restore) = (0, 0, 0);
     sorted
         .into_iter()
         .filter(|backup| {
             let (seen, keep) = match backup.reason {
                 BackupReason::Daily | BackupReason::Manual => (&mut daily, KEEP_DAILY),
                 BackupReason::BeforeMigration => (&mut before_migration, KEEP_BEFORE_MIGRATION),
+                BackupReason::BeforeRestore => (&mut before_restore, KEEP_BEFORE_RESTORE),
             };
             *seen += 1;
             *seen > keep && backup.path != just_written
@@ -260,7 +275,7 @@ pub(super) struct BackupGate {
 
 impl BackupGate {
     /// Marks a backup as running, or [`StorageError::BackupRunning`] if one already is.
-    fn enter(self: &Arc<Self>) -> Result<RunningBackup> {
+    pub(super) fn enter(self: &Arc<Self>) -> Result<RunningBackup> {
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         if *running {
             return Err(StorageError::BackupRunning);
@@ -284,7 +299,7 @@ impl BackupGate {
 
 /// A backup being written; the gate opens again when it is dropped.
 #[derive(Debug)]
-struct RunningBackup(Arc<BackupGate>);
+pub(super) struct RunningBackup(Arc<BackupGate>);
 
 impl Drop for RunningBackup {
     fn drop(&mut self) {
@@ -538,7 +553,7 @@ fn prune_after(dir: &Path, backup: &Backup) {
 
 /// Writes a checked copy of the database `conn` reads into `dir` (see the module
 /// documentation). `damage`, in tests only, changes the copy before it is checked.
-fn write_verified(
+pub(super) fn write_verified(
     conn: &Connection,
     dir: &Path,
     reason: BackupReason,
@@ -601,7 +616,7 @@ fn write_verified(
 /// Checks a copy before it counts as a backup: it opens read-only, `integrity_check`
 /// says `ok`, no foreign key is broken, and its schema version is the one copied. Any
 /// failure is [`StorageError::BackupDamaged`].
-fn check_copy(path: &Path, schema_version: u32) -> Result<()> {
+pub(super) fn check_copy(path: &Path, schema_version: u32) -> Result<()> {
     let damaged = |what: String| StorageError::BackupDamaged(what);
     let sqlite = |err: rusqlite::Error| damaged(format!("cannot read the copy: {err}"));
     let conn = Connection::open_with_flags(
@@ -642,7 +657,7 @@ fn check_copy(path: &Path, schema_version: u32) -> Result<()> {
 
 /// Flushes a written copy to the disk before it is renamed, so a crash just after the
 /// rename can't leave a backup whose pages never reached it.
-fn sync_file(path: &Path) -> Result<()> {
+pub(super) fn sync_file(path: &Path) -> Result<()> {
     // Opened for writing: Windows flushes a file only through a handle that may write.
     std::fs::OpenOptions::new()
         .write(true)
@@ -652,7 +667,7 @@ fn sync_file(path: &Path) -> Result<()> {
 }
 
 /// Flushes the rename itself, where the file system allows a folder to be opened.
-fn sync_dir(dir: &Path) {
+pub(super) fn sync_dir(dir: &Path) {
     #[cfg(unix)]
     if let Err(err) = std::fs::File::open(dir).and_then(|dir| dir.sync_all()) {
         crate::diagnostic!(
@@ -783,6 +798,34 @@ mod tests {
                 (T, BackupReason::Daily),
                 (T, BackupReason::BeforeMigration),
             ]
+        );
+    }
+
+    /// The copies taken before a restore (#404) are a group of their own: they never push
+    /// a daily copy out, and only the newest three of them are kept.
+    #[test]
+    fn retention_keeps_three_before_a_restore_apart_from_the_others() {
+        let mut backups: Vec<Backup> = (0..7)
+            .map(|day| backup(T + day * DAY_MS, BackupReason::Daily))
+            .collect();
+        for n in 0..5 {
+            backups.push(backup(T + 7 * DAY_MS + n, BackupReason::BeforeRestore));
+        }
+        let newest = backups[11].path.clone();
+        let removed: Vec<(Timestamp, BackupReason)> = backups_to_remove(&backups, &newest)
+            .into_iter()
+            .map(|backup| (backup.taken_at, backup.reason))
+            .collect();
+        assert_eq!(
+            removed,
+            [
+                (T + 7 * DAY_MS + 1, BackupReason::BeforeRestore),
+                (T + 7 * DAY_MS, BackupReason::BeforeRestore),
+            ]
+        );
+        assert_eq!(
+            parse_backup_file_name(&backup_file_name(T, 13, BackupReason::BeforeRestore)),
+            Some((T, 13, BackupReason::BeforeRestore))
         );
     }
 

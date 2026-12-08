@@ -98,6 +98,18 @@ release ([releasing](docs/development/releasing.md)).
   note, project and person, the knowledge as JSON, and a manifest with every file's
   checksum. It leaves out the audio, the provider keys, the settings and the trash, and
   an export that fails or is cancelled leaves nothing behind.
+- You can restore a backup from Trama
+  ([#404](https://github.com/lorenzotricaricoo/Trama/issues/404)). In **Settings › Data
+  and privacy › Backups**, each copy has *Restore…*: Trama says from when the copy is, that
+  what you added or changed since will no longer be in the library, and that the library
+  as it is now is kept as a backup first, so you can go back to it. Once you confirm, the
+  window shows the library of that moment, with no restart. A copy that fails its check,
+  is of another library or was made by a newer Trama is refused, and so is a restore while
+  a meeting is recorded or Trama is transcribing, summarising or curating: in each case
+  nothing changes. When the library is damaged and Trama did not open it, the notice at
+  start now restores the newest backup for you, instead of telling you to move files by
+  hand; the damaged files are kept, as they are, in a folder next to the backups. The
+  audio files are never touched.
 
 - Trama now backs up your library
   ([#345](https://github.com/lorenzotricaricoo/Trama/issues/345)). Since the audio of a
@@ -113,7 +125,6 @@ release ([releasing](docs/development/releasing.md)).
   curator knows. They don't hold the audio, the provider keys (in the system's credential
   store) nor the app's settings. The copies are listed in **Settings › Data and privacy ›
   Backups**, with when each was made and why, and *Back up now* makes one at once.
-  Restoring a copy comes in a later version.
 
 - You can go **forward** as well as back
   ([#397](https://github.com/lorenzotricaricoo/Trama/issues/397)). After Back, a Forward

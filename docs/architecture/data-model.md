@@ -58,6 +58,7 @@ Library/
   ```
   Backups/
   ├── <library id>/   the copies of one library: listed, counted and pruned on their own
+  │   └── library-before-restore-<time>/   a damaged database a restore replaced (#404)
   ├── <library id>/   another library's, untouched by the first one's
   └── legacy/         copies from before #379 whose library can't be known; never pruned
   ```
@@ -70,7 +71,9 @@ Library/
   - at most once a day while the app runs, decided from the newest daily copy's name, so
     it holds across restarts: the job runner checks when it is idle, at most every 15
     minutes. Never while a meeting records;
-  - when asked for (the `backup_now` command; Settings shows them in a follow-up).
+  - when asked for (*Back up now* in Settings › Data and privacy › Backups);
+  - before a backup is restored over the open library (`before_restore`, see Restoring
+    below).
 
   Each copy is written with `VACUUM INTO` to a temporary name, opened again read-only and
   checked (`integrity_check`, the foreign keys, the schema version), then synced and
@@ -83,10 +86,11 @@ Library/
 
   The name sorts by time and carries the schema version and the reason:
   `trama-backup-20261207T153012.345Z-schema13-daily.db` (UTC; `daily`,
-  `before_migration` or `manual`). After each copy, the old ones of the same library are
-  pruned: the newest 7 daily or asked-for copies and the newest 3 taken before a migration
-  are kept, the copy just written always, and files in the folder that are not Trama
-  backups are never touched. The daily decision, the list in Settings › Data and privacy
+  `before_migration`, `manual` or `before_restore`). After each copy, the old ones of the
+  same library are pruned: the newest 7 daily or asked-for copies, the newest 3 taken
+  before a migration and the newest 3 taken before a restore are kept, each group counted
+  on its own, the copy just written always, and files in the folder that are not Trama
+  backups are never touched. A restore prunes nothing. The daily decision, the list in Settings › Data and privacy
   › Backups and the backup named when a library is damaged also read that library's
   folder only.
 
@@ -109,9 +113,44 @@ Library/
   repeat at every start.
 
   A backup holds the database only: **not** the audio files, the provider keys (in the
-  system's credential store) nor the app configuration (`settings.json`). Restoring one
-  is a follow-up; by hand, a copy renamed `trama.db` in an empty folder opens as a
-  library. Copying the library folder by hand is safe with the app closed.
+  system's credential store) nor the app configuration (`settings.json`). A copy renamed
+  `trama.db` in an empty folder opens as a library. Copying the library folder by hand is
+  safe with the app closed.
+
+  **Restoring** ([#404](https://github.com/lorenzotricaricoo/Trama/issues/404),
+  `crates/core/src/storage/restore.rs`) puts one of the library's backups in place of its
+  database, from Settings › Data and privacy › Backups (*Restore…* on each copy) or, for a
+  damaged library Trama did not open, from the notice at start (the newest copy). The
+  audio files are never touched. Before anything is touched the copy is checked, and
+  refused with nothing changed when it is not one of this library's backups by name, fails
+  `integrity_check` or its foreign keys, holds another library's identifier, or has a
+  schema newer than this Trama's; an older one is restored and upgraded when the library
+  opens it, after its own backup before the migration. A copy from before #379, which
+  holds no identifier, is given the library's. It is refused too while a meeting records,
+  a job runs (it would write into the library it started on) or a backup is being
+  written; a job only queued runs on the restored library's queue.
+
+  Nothing of the user's is deleted. The order, for an open library: (1) the library as it
+  is is kept as a `before_restore` backup, written and checked as any other; (2) the
+  backup is copied to `trama.db.restoring` beside the database, checked again and synced;
+  (3) the database is closed as *Delete the library* closes it, the lock still held and
+  any backup reading it waited for; (4) any `-wal`, `-shm` or `-journal` SQLite left
+  beside it (normally none after a clean close) is copied into
+  `library-before-restore-<time>/`; (5) those are removed and the copy takes the
+  database's place with one rename; (6) the library is opened again on it, with the
+  repairs of a start (a job left running in the backup is queued again). A stop before
+  (5) leaves the old database in place, exactly as it was, and at most the copy beside it,
+  which the next restore replaces and which *Delete the library* counts as Trama's own; a
+  stop after (5) leaves the restored database whole. If the restored database does not
+  open, the copy kept at (1) goes back the same way and is opened (`RestoreFailed`).
+
+  For a damaged library the database can't be copied with `VACUUM INTO`. Under the
+  library's lock the backup is copied beside it as in (2); its files (`trama.db`, `-wal`,
+  `-shm`) are copied as they are, checked to be whole, into
+  `library-before-restore-<time>/` in the library's folder of backups (the one of the
+  identifier read from the damaged file; without one nothing is restored); then (5), and
+  the app opens the library as at start. A stop before (5) leaves every damaged file where
+  and as it was. That folder is not a backup: nothing lists, counts or prunes it.
 - **Paths** to audio files are stored relative to the library, so the folder can be
   moved or restored elsewhere, and with `/` between their parts on every platform (#379):
   `audio/<meeting id>/me.wav`, also on Windows. They are read with either separator
@@ -647,7 +686,7 @@ and what to do:
 | A newer Trama wrote it (`NewerSchema`, with both versions) | `library_newer` | Opens no library | Update Trama |
 | Another Trama has it open (`Locked`) | `library_locked` | Opens no library | Close the other Trama, then restart |
 | The backup before a migration could not be written (`MigrationBackupFailed`) | `library_backup_failed` | Opens no library; the database stays at its old version | Free some space or check the backups folder, then restart |
-| The database failed its quick check (`Damaged`) | `library_damaged` | Opens no library, and writes nothing to it | Restore the newest backup, named with its folder (by hand: see [Backups](#the-library)) |
+| The database failed its quick check (`Damaged`) | `library_damaged` | Opens no library, and writes nothing to it | Restore the newest backup, named with its folder, from the notice itself (see Restoring in [Backups](#the-library)) |
 | Anything else, or the default library is not there either | `library_failed` | Opens no library | Check the disk, then restart |
 
 Only a library that is not there is swapped for the default: the user can't do anything

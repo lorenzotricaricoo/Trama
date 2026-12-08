@@ -318,6 +318,51 @@ fn an_old_library_is_backed_up_at_its_old_schema_before_it_is_migrated() {
     assert_eq!(list_backups(&mine).unwrap().len(), 1);
 }
 
+/// An old backup (#404) is restored at its own schema, then upgraded as the library opens
+/// it again, after a backup before the migration, as any old library.
+#[test]
+fn an_old_backup_is_restored_and_upgraded() {
+    let dir = old_library();
+    let backups = TempDir::new().unwrap();
+    let mut library = Library::open_with(
+        dir.path(),
+        OpenOptions::new()
+            .clock(Box::new(ManualClock::new()))
+            .backups(backups.path()),
+    )
+    .unwrap();
+    let mine = folder_of(backups.path(), &library);
+    let old = list_backups(&mine).unwrap().remove(0);
+    assert_eq!(old.schema_version, OLD_SCHEMA);
+    let later = library
+        .create_note("Dopo", "Dopo l'aggiornamento")
+        .unwrap()
+        .id;
+
+    let name = old.path.file_name().unwrap().to_string_lossy().into_owned();
+    let restored = library.restore_backup(backups.path(), &name).unwrap();
+    assert_eq!(restored.restored, old);
+    assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(library.meeting_language().unwrap(), "it");
+    assert!(library.source(later).is_err());
+    // The copy restored, the library before the restore, and the restored library before
+    // its upgrade.
+    let mut taken: Vec<(BackupReason, u32)> = list_backups(&mine)
+        .unwrap()
+        .iter()
+        .map(|backup| (backup.reason, backup.schema_version))
+        .collect();
+    taken.sort_by_key(|(reason, _)| reason.as_str());
+    assert_eq!(
+        taken,
+        [
+            (BackupReason::BeforeMigration, OLD_SCHEMA),
+            (BackupReason::BeforeMigration, OLD_SCHEMA),
+            (BackupReason::BeforeRestore, SCHEMA_VERSION),
+        ]
+    );
+}
+
 /// Two old libraries upgraded with the same backups folder: each copy lands in its own
 /// library's folder, never counted with the other's.
 #[test]

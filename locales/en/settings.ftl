@@ -420,7 +420,23 @@ settings-backups-item = { $reason } · { $size }
 settings-backups-reason-daily = Daily
 settings-backups-reason-before-migration = Before an update
 settings-backups-reason-manual = Made by you
-settings-backups-rule = Trama makes a copy every day while it's open, never during a recording, and one before an update changes the library. It keeps the last 7 daily copies and the last 3 made before an update.
+settings-backups-reason-before-restore = Before a restore
+settings-backups-rule = Trama makes a copy every day while it's open, never during a recording, one before an update changes the library, and one before a copy is restored. It keeps the last 7 daily copies, the last 3 made before an update and the last 3 made before a restore.
+# $date: when the copy was made.
+settings-backups-restore = Restore…
+settings-backups-restore-label = Restore the copy of { $date }…
+settings-restore-confirm-title = Restore the copy of { $date }?
+settings-restore-confirm-body = The library goes back to how it was on { $date }. Meetings, notes and changes you made since then won't be in it any more.
+settings-restore-confirm-kept = Before restoring, Trama keeps the library as it is now as a backup, so you can go back to it. The audio files are not touched.
+settings-restore-confirm = Restore
+# A damaged library, in the notice at start ($backup: the newest backup's file name).
+settings-restore-damaged = Restore the newest backup…
+settings-restore-damaged-title = Restore the newest backup?
+settings-restore-damaged-body = The library goes back to how it was in { $backup }. What was added or changed after that copy was made won't be in it.
+settings-restore-damaged-kept = The damaged files are kept as they are, in a folder next to the backups. The audio files are not touched.
+# Shown once the window is back on Home ($folder: where the damaged files went).
+settings-restored-notice = The library is back as it was on { $date }. The library as it was before is kept in your backups.
+settings-restored-damaged-notice = The library is back as it was on { $date }. The damaged files are kept in { $folder }.
 settings-backups-failed = Couldn’t read the backups.
 
 ## Exporting the library (Settings › Data and privacy › Export, #388)
@@ -618,6 +634,14 @@ settings-error-export-running = Trama is already exporting the library. Wait for
 settings-error-export-failed = Trama couldn't write the export, and left nothing half-written. Check that the disk has free space and that you can write in that folder, then try again.
 settings-error-export-inside-library = Choose a folder outside the library: an export can't go inside it.
 settings-error-export-destination = Trama can't write in that folder. Choose another one.
+settings-error-restore-not-found = That copy is no longer in the backups folder. Nothing changed.
+settings-error-restore-damaged = That copy didn't pass its check, so it wasn't restored. Nothing changed. Try an earlier copy.
+settings-error-restore-other-library = That copy is of another library, so it wasn't restored. Nothing changed.
+settings-error-restore-newer = That copy was made by a newer version of Trama. Update Trama to restore it. Nothing changed.
+settings-error-restore-job-running = Trama is working on the library: a transcription, a summary or the curator. Wait for it to finish, then try again.
+settings-error-restore-unknown-library = Trama can't tell which library the damaged file is, so it can't know which copies are its. Nothing changed.
+settings-error-restore-failed = Trama couldn't restore the copy. The library is as it was.
+settings-error-restore-failed-closed = Trama couldn't open the library again. Quit Trama and open it again: nothing was lost, and the library as it was is kept next to your backups.
 settings-error-model-not-enough-space = There isn't enough free space on the disk for the model.
 settings-error-model-network = The download was interrupted. Check the connection and resume it.
 settings-error-model-http-status = The download server refused the request. Try again later.
@@ -642,5 +666,5 @@ settings-notice-library-locked = The library in { $path } is open in another Tra
 settings-notice-library-backup-failed = The library in { $path } needs an update, and Trama first copies it to { $backupsDir }. The copy couldn't be written, so the library was left as it was and isn't open. Free some space on the disk or check that you can write to that folder, then restart Trama.
 settings-notice-library-damaged = { $backup ->
     [none] The library in { $path } is damaged, so Trama didn't open it and changed nothing in it. There is no backup to restore in { $backupsDir }. Don't delete the folder: make a copy of it before you try anything else.
-   *[other] The library in { $path } is damaged, so Trama didn't open it and changed nothing in it. Restore the newest backup, { $backup }, from { $backupsDir }: quit Trama, move trama.db, trama.db-wal and trama.db-shm out of the library folder, copy the backup there and rename it trama.db, then open Trama.
+   *[other] The library in { $path } is damaged, so Trama didn't open it and changed nothing in it. Restore the newest backup, { $backup }, from { $backupsDir }: Trama keeps the damaged files, as they are, next to the backups.
 }

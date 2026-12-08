@@ -386,6 +386,35 @@ fn start_core<R: Runtime>(
     Ok(jobs::Core { library, runner })
 }
 
+/// Opens the library at its folder after a damaged one was restored from a backup
+/// (#404), as at start, and gives the commands its core: the app started without one.
+pub(crate) fn open_restored_library<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let settings = app.state::<settings::Settings>();
+    let dir = settings.open_library.clone();
+    let computer_id = settings.config().ensure_computer_id().0;
+    let sole_library = !settings.library_overridden
+        && settings.config().library_dir.is_none()
+        && dir == settings.default_library;
+    // Why it fails is logged as at start (`start_core`).
+    let core = start_core(app, &dir, computer_id, sole_library)?;
+    match trama_core::jobs::lock(&core.library).active_jobs() {
+        Ok(jobs) => activity::seed(app, &jobs),
+        Err(err) => {
+            trama_core::diagnostic!("WARN", "cannot read the queued jobs: {}", err.code());
+        }
+    }
+    app.manage(core);
+    // Agents read the library only once there is one.
+    #[cfg(unix)]
+    {
+        let _ = local_api::apply_or_turn_off(app);
+    }
+    tray::refresh(app);
+    Ok(())
+}
+
 /// Every command the frontend can call, once: the app registers them with
 /// `tauri::generate_handler!`, and the test of the TypeScript bindings (`bindings.rs`)
 /// collects their types with `tauri_specta::collect_commands!`. `<Wry>` marks a command
@@ -430,6 +459,8 @@ macro_rules! commands {
             export::save_note_markdown,
             export::save_project_markdown,
             export::save_person_markdown,
+            backup::restore_backup,
+            backup::restore_damaged_library,
             settings::library_settings,
             settings::set_library_settings,
             settings::audio_retention_impact,

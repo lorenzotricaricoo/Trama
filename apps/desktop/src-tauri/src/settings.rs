@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, State};
-use trama_core::config::{AppConfig, config_error, resolve_path};
+use trama_core::config::{AppConfig, config_error, config_notice, resolve_path};
 use trama_core::storage::StorageError;
 
 use crate::command::{CommandError, CommandResult, INTERNAL, STORAGE, blocking};
@@ -521,11 +521,25 @@ fn set_location(settings: &Settings, path: Option<String>) -> CommandResult<Libr
 }
 
 /// Problems found at start, to tell the user: a configuration file set aside, a library
-/// that couldn't be opened.
+/// that couldn't be opened. Once a damaged library was restored from a backup and is
+/// open (#404), it is no longer said to be damaged.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn startup_notices(settings: State<'_, Settings>) -> Vec<StartupNotice> {
-    settings.notices.clone()
+pub fn startup_notices(app: AppHandle, settings: State<'_, Settings>) -> Vec<StartupNotice> {
+    current_notices(
+        &settings.notices,
+        app.try_state::<crate::jobs::Core>().is_some(),
+    )
+}
+
+/// The notices found at start that still hold, `library_open` saying whether a library
+/// is open now.
+fn current_notices(notices: &[StartupNotice], library_open: bool) -> Vec<StartupNotice> {
+    notices
+        .iter()
+        .filter(|notice| !(library_open && notice.code == config_notice::LIBRARY_DAMAGED))
+        .cloned()
+        .collect()
 }
 
 /// Shows the open library in the Finder (the File Explorer on Windows).

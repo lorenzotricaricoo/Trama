@@ -1000,6 +1000,14 @@ const SETTINGS_CODES = [
   'backup_running',
   'backup_damaged',
   'backup_failed',
+  'restore_not_found',
+  'restore_damaged',
+  'restore_other_library',
+  'restore_newer',
+  'restore_job_running',
+  'restore_unknown_library',
+  'restore_failed',
+  'restore_failed_closed',
 ];
 const WARNINGS = ['library_maybe_synced', 'library_exists'];
 const NOTICES = [

@@ -174,7 +174,12 @@ pub(crate) mod unions {
     }
     ts_union! {
         /// Why a backup was taken (`trama_core::storage::BackupReason`).
-        pub BackupReason { Daily = "daily", BeforeMigration = "before_migration", Manual = "manual" }
+        pub BackupReason {
+            Daily = "daily",
+            BeforeMigration = "before_migration",
+            Manual = "manual",
+            BeforeRestore = "before_restore",
+        }
     }
     ts_union! {
         /// Why the library can't start over now (`start_over`).
@@ -233,6 +238,14 @@ pub(crate) mod unions {
             BackupRunning = "backup_running",
             BackupDamaged = "backup_damaged",
             BackupFailed = "backup_failed",
+            RestoreNotFound = "restore_not_found",
+            RestoreDamaged = "restore_damaged",
+            RestoreOtherLibrary = "restore_other_library",
+            RestoreNewer = "restore_newer",
+            RestoreJobRunning = "restore_job_running",
+            RestoreUnknownLibrary = "restore_unknown_library",
+            RestoreFailed = "restore_failed",
+            RestoreFailedClosed = "restore_failed_closed",
             ModelCheckRunning = "model_check_running",
             ExportRunning = "export_running",
             ExportFailed = "export_failed",
@@ -585,6 +598,14 @@ fn every_error_code_is_in_the_union() {
         backup::BACKUP_RUNNING,
         backup::BACKUP_DAMAGED,
         backup::BACKUP_FAILED,
+        backup::RESTORE_NOT_FOUND,
+        backup::RESTORE_DAMAGED,
+        backup::RESTORE_OTHER_LIBRARY,
+        backup::RESTORE_NEWER,
+        backup::RESTORE_JOB_RUNNING,
+        backup::RESTORE_UNKNOWN_LIBRARY,
+        backup::RESTORE_FAILED,
+        backup::RESTORE_FAILED_CLOSED,
         model_check::MODEL_CHECK_RUNNING,
         model_check::MODEL_CHECK_CANCELLED,
         export::EXPORT_RUNNING,

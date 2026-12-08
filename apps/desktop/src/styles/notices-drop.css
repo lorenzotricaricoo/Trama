@@ -101,6 +101,11 @@
   font-weight: 500;
 }
 
+/* What the user can do about a notice: restore the newest backup of a damaged library. */
+.startup-notices-list .set-btn {
+  margin-top: 8px;
+}
+
 /* ---------- Drop to import */
 
 .drop {
