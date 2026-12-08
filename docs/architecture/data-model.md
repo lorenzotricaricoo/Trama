@@ -404,7 +404,15 @@ The file a document was read from (migration 0017).
 | `imported_at` | When it was loaded |
 
 **Document page**: `version_id`, `page`, `char_start`: where each page of a PDF starts in
-the version's text, so a citation can say the page.
+the version's text, so a citation can say the page. Written at import with the text, one
+row per page of the file; a page with no text (a scanned page) starts at the blank line
+before the next page's text, so no passage is ever placed on it. A citation's page is the
+last page that starts at or before its `char_start`; it is computed when read, never
+stored with the evidence.
+
+A PDF is read from Trama's copy of it, not from the user's file: the copy is written from
+the bytes that were hashed, then a child process of Trama reads it (ADR 0012), so the
+text, the hash and the kept file are the same bytes.
 
 ### Meeting
 
