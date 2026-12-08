@@ -168,7 +168,7 @@ onboarding-record-without-model = Il modello di trascrizione non è scaricato: i
 # Novità della fase 2: una volta sola, in una libreria aggiornata dalla 0.1.0.
 curator-welcome-kicker = Novità
 curator-welcome-title = Ecco il curatore
-curator-welcome-desc = Ora Trama legge i tuoi meeting e le tue note e tiene aggiornati progetti e persone. Bastano due risposte per partire, cominciando dalle fonti che hai già.
+curator-welcome-desc = Ora Trama legge i tuoi meeting, le tue note e i tuoi documenti e tiene aggiornati progetti e persone. Bastano due risposte per partire, cominciando dalle fonti che hai già.
 curator-welcome-point-pages = Progetti e persone
 curator-welcome-point-pages-desc = Una pagina per ciascuno, scritta dalle tue fonti.
 curator-welcome-point-items = Decisioni e azioni

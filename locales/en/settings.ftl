@@ -171,7 +171,7 @@ settings-task-uncalibrated = { $model } is not calibrated for the curator yet: i
 settings-task-page_writing = Pages
 settings-task-page_writing-desc = Writes the project and person pages from what the curator found. A stronger model writes better pages.
 settings-task-answers = Answers
-settings-task-answers-desc = Answers your questions in Ask, from your meetings and notes. Your question and the passages found are sent to this model.
+settings-task-answers-desc = Answers your questions in Ask, from your meetings, notes and documents. Your question and the passages found are sent to this model.
 settings-task-embeddings = Embeddings
 settings-task-embeddings-desc = Lets Ask find what your meetings, notes and documents say in other words. The text of your whole library is sent to this model to be indexed, and each question too. A model on this computer sends nothing out.
 # The check of the embeddings model, run when it is chosen: one short invented text.
@@ -403,8 +403,8 @@ settings-library-desc = { $platform ->
 }
 settings-group-logs = Diagnostic logs
 settings-logs-desc = { $platform ->
-    [windows] What Trama did and what went wrong, as ids, counts and codes: never what your meetings and notes say. One file a day, kept for seven days on this computer.
-   *[other] What Trama did and what went wrong, as ids, counts and codes: never what your meetings and notes say. One file a day, kept for seven days on this Mac.
+    [windows] What Trama did and what went wrong, as ids, counts and codes: never what your meetings, notes and documents say. One file a day, kept for seven days on this computer.
+   *[other] What Trama did and what went wrong, as ids, counts and codes: never what your meetings, notes and documents say. One file a day, kept for seven days on this Mac.
 }
 settings-library-reveal = { $platform ->
     [windows] Show in File Explorer
@@ -489,7 +489,7 @@ settings-export-cancelled = Export cancelled. Nothing was written.
 ## Starting over (Settings › Data and privacy › Library)
 
 settings-start-over-reread = Read everything again
-settings-start-over-reread-desc = Keeps your meetings and notes and clears what the curator made from them: projects, people, doubts, the history. Then it reads every source again.
+settings-start-over-reread-desc = Keeps your meetings, notes and documents and clears what the curator made from them: projects, people, doubts, the history. Then it reads every source again.
 settings-start-over-clear = Clear what the curator knows…
 settings-start-over-fresh = Start over
 settings-start-over-fresh-desc = { $platform ->

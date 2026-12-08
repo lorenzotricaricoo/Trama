@@ -199,7 +199,7 @@ people-list = Persone
 people-empty-title = Ancora nessuno
 people-load-failed = Non riesco a leggere le persone.
 people-reload-failed = Non riesco a rileggere le persone: questo elenco potrebbe non essere aggiornato.
-people-empty-body = Il curatore aggiunge le persone citate nei meeting e nelle note. Compaiono qui, con le loro azioni e dove sono state citate.
+people-empty-body = Il curatore aggiunge le persone citate nei meeting, nelle note e nei documenti. Compaiono qui, con le loro azioni e dove sono state citate.
 person-name-label = Nome della persona
 person-aliases = Chiamata anche { $aliases }
 # Un numero sopra ogni etichetta, nell'intestazione di una persona.

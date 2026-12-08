@@ -427,7 +427,7 @@
     "settings-logs-desc": [
       {
         "args": {},
-        "text": "What Trama did and what went wrong, as ids, counts and codes: never what your meetings and notes say. One file a day, kept for seven days on this Mac."
+        "text": "What Trama did and what went wrong, as ids, counts and codes: never what your meetings, notes and documents say. One file a day, kept for seven days on this Mac."
       }
     ],
     "settings-model-desc": [
@@ -883,7 +883,7 @@
     "settings-logs-desc": [
       {
         "args": {},
-        "text": "Cosa ha fatto Trama e cosa non ha funzionato, con id, conteggi e codici: mai quello che dicono riunioni e note. Un file al giorno, tenuto per sette giorni su questo Mac."
+        "text": "Cosa ha fatto Trama e cosa non ha funzionato, con id, conteggi e codici: mai quello che dicono riunioni, note e documenti. Un file al giorno, tenuto per sette giorni su questo Mac."
       }
     ],
     "settings-model-desc": [
