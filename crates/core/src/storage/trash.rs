@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    DAY_MS, Library, Purged, Result, StorageError, TRASH_RETENTION_DAYS, Timestamp,
+    DAY_MS, Library, Purged, Result, StorageError, TRASH_RETENTION_DAYS, Timestamp, library_path,
     library_relative, setting_key,
 };
 
@@ -55,8 +55,7 @@ impl Library {
         let mut pending = self.pending_audio_deletions()?;
         pending
             .retain(|path| !attempted.contains(path) || failed.contains(path) && is_inside(path));
-        let value = serde_json::to_string(&pending)
-            .map_err(|err| StorageError::Corrupt(err.to_string()))?;
+        let value = write_pending(&pending)?;
         self.set_setting(setting_key::TRASH_PENDING_AUDIO, &value)
     }
 
@@ -101,10 +100,25 @@ fn is_inside(path: &Path) -> bool {
     library_relative(path).is_ok()
 }
 
+/// The stored list of pending paths, each read with either separator
+/// ([`super::library_path`]): a library written by Windows before #379 stored `\`.
 fn read_pending(value: Option<String>) -> Vec<PathBuf> {
     value
-        .and_then(|value| serde_json::from_str(&value).ok())
+        .and_then(|value| serde_json::from_str::<Vec<String>>(&value).ok())
         .unwrap_or_default()
+        .iter()
+        .map(|stored| library_path(stored))
+        .collect()
+}
+
+/// The list of pending paths as stored: JSON, each path inside the library written with
+/// `/` ([`library_relative`]); one outside it (never queued, but kept if found) as it is.
+fn write_pending(pending: &[PathBuf]) -> Result<String> {
+    let stored: Vec<String> = pending
+        .iter()
+        .map(|path| library_relative(path).unwrap_or_else(|_| path.to_string_lossy().into_owned()))
+        .collect();
+    serde_json::to_string(&stored).map_err(|err| StorageError::Corrupt(err.to_string()))
 }
 
 /// Adds `paths` to the pending audio deletions, inside the caller's transaction.
@@ -125,8 +139,7 @@ pub(super) fn queue_audio_deletions(tx: &Connection, paths: &[PathBuf]) -> Resul
             pending.push(path.clone());
         }
     }
-    let value =
-        serde_json::to_string(&pending).map_err(|err| StorageError::Corrupt(err.to_string()))?;
+    let value = write_pending(&pending)?;
     tx.execute(
         "INSERT INTO setting (key, value) VALUES (?1, ?2)
          ON CONFLICT (key) DO UPDATE SET value = excluded.value",

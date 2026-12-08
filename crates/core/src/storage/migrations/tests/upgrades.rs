@@ -111,9 +111,10 @@ fn dump(conn: &Connection) -> Vec<(String, Vec<Vec<rusqlite::types::Value>>)> {
     PHASE_1_TABLES
         .iter()
         .map(|(table, order)| {
-            // Opening the library stores when the curator first saw it (#87).
+            // Opening the library stores when the curator first saw it (#87), and gives
+            // the library its identifier (#379).
             let filter = if *table == "setting" {
-                "WHERE key <> 'curator.since'"
+                "WHERE key NOT IN ('curator.since', 'library.id')"
             } else {
                 ""
             };
@@ -797,4 +798,118 @@ fn an_empty_library_at_schema_13_upgrades_with_an_empty_summary_index() {
     migrate(&mut conn, MIGRATIONS).unwrap();
     assert_eq!(schema_version(&conn).unwrap(), SCHEMA_VERSION);
     assert!(summary_entries(&conn).is_empty());
+}
+
+/// The schema before the migration that stores the paths with `/` (0015_portable_paths),
+/// found by its text so that it holds if the migration is renumbered.
+fn before_portable_paths() -> usize {
+    MIGRATIONS
+        .iter()
+        .position(|script| script.contains("Paths inside the library with `/`"))
+        .unwrap()
+}
+
+/// A library written by Windows before #379: its paths are stored with `\`. The
+/// migration that makes them portable rewrites them with `/`, and leaves alone what is
+/// already written with `/` and what is not a path inside the library.
+#[test]
+fn paths_written_by_windows_are_stored_with_slashes() {
+    let mut conn = memory();
+    migrate(&mut conn, &MIGRATIONS[..before_portable_paths()]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO source (id, kind, occurred_at, created_at, updated_at)
+         VALUES ('m1', 'meeting', 1, 1, 1), ('m2', 'meeting', 1, 1, 1), ('m3', 'meeting', 1, 1, 1);
+         INSERT INTO meeting (source_id, status) VALUES ('m1', 'ready'), ('m2', 'ready'), ('m3', 'ready');
+         INSERT INTO track (id, meeting_id, role, audio_path, timing_path, device)
+         VALUES ('t1', 'm1', 'me', 'audio\\m1\\me.wav', 'audio\\m1\\me.timing', NULL),
+                ('t2', 'm1', 'others', 'audio\\m1\\others.wav', NULL, NULL),
+                ('t3', 'm2', 'me', 'audio/m2/me.wav', 'audio/m2/me.timing', NULL),
+                ('t4', 'm3', 'me', 'C:\\Users\\me.wav', '\\\\server\\me.timing', NULL);
+         INSERT INTO setting (key, value)
+         VALUES ('trash.pending_audio',
+                 '[\"audio\\\\m9\\\\me.wav\",\"audio/m8/me.wav\",\"audio\\\\m9\",\"C:\\\\x\\\\me.wav\"]'),
+                ('meeting.language', 'it\\en');",
+    )
+    .unwrap();
+    // As Windows stored them: one `\` between the parts.
+    let stored: String = conn
+        .query_row("SELECT audio_path FROM track WHERE id = 't1'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(stored, "audio\\m1\\me.wav");
+
+    migrate(&mut conn, MIGRATIONS).unwrap();
+    let tracks: Vec<(String, String, Option<String>)> = conn
+        .prepare("SELECT id, audio_path, timing_path FROM track ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let owned = |id: &str, audio: &str, timing: Option<&str>| {
+        (id.to_owned(), audio.to_owned(), timing.map(str::to_owned))
+    };
+    assert_eq!(
+        tracks,
+        [
+            owned("t1", "audio/m1/me.wav", Some("audio/m1/me.timing")),
+            owned("t2", "audio/m1/others.wav", None),
+            owned("t3", "audio/m2/me.wav", Some("audio/m2/me.timing")),
+            // Not paths inside the library: left as they are, and refused by the app.
+            owned("t4", "C:\\Users\\me.wav", Some("\\\\server\\me.timing")),
+        ]
+    );
+    let setting = |key: &str| -> String {
+        conn.query_row("SELECT value FROM setting WHERE key = ?1", [key], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    let pending: Vec<String> = serde_json::from_str(&setting("trash.pending_audio")).unwrap();
+    assert_eq!(
+        pending,
+        [
+            "audio/m9/me.wav",
+            "audio/m8/me.wav",
+            "audio/m9",
+            "C:\\x\\me.wav"
+        ]
+    );
+    // Other settings are not paths.
+    assert_eq!(setting("meeting.language"), "it\\en");
+}
+
+/// A library already written with `/` (macOS, or Windows after #379) is not changed.
+#[test]
+fn paths_with_slashes_are_not_changed() {
+    let mut conn = memory();
+    migrate(&mut conn, &MIGRATIONS[..before_portable_paths()]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO source (id, kind, occurred_at, created_at, updated_at)
+         VALUES ('m1', 'meeting', 1, 1, 1);
+         INSERT INTO meeting (source_id, status) VALUES ('m1', 'ready');
+         INSERT INTO track (id, meeting_id, role, audio_path, timing_path, device)
+         VALUES ('t1', 'm1', 'me', 'audio/m1/me.wav', 'audio/m1/me.timing', NULL),
+                ('t2', 'm1', 'others', 'audio/m1/others.wav', NULL, NULL);
+         INSERT INTO setting (key, value)
+         VALUES ('trash.pending_audio', '[\"audio/m2/me.wav\",\"audio/m2\"]'),
+                ('audio.retention', '7_days');",
+    )
+    .unwrap();
+    let dump = |conn: &Connection| -> Vec<(String, Option<String>)> {
+        conn.prepare(
+            "SELECT audio_path, timing_path FROM track
+             UNION ALL SELECT key || '=' || value, NULL FROM setting
+             ORDER BY 1",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    };
+    let before = dump(&conn);
+    migrate(&mut conn, MIGRATIONS).unwrap();
+    assert_eq!(dump(&conn), before);
 }

@@ -915,6 +915,47 @@ fn deleting_the_library_moves_it_to_the_trash_and_starts_an_empty_one() {
     assert!(trashed.join(&filled.audio).is_file());
 }
 
+/// The library made by *Delete the library* is another library (#379): an identifier of
+/// its own, so its backups never count with the old one's, which keeps its identifier in
+/// the Trash; and the computer that deleted the old one is its last opener.
+#[test]
+fn a_library_made_by_deleting_the_old_one_has_a_new_identifier() {
+    let setup = Setup::new();
+    let root = setup.root();
+    let trash = setup.trash();
+    let old_id = setup.library.library_id().unwrap();
+    drop(setup.library);
+    let computer = Id::now_v7();
+    let mut library = Library::open_with(
+        &root,
+        OpenOptions::new()
+            .clock(Box::new(setup.clock.clone()))
+            .opener(Opener::new(computer, "1.2.3")),
+    )
+    .unwrap();
+    assert_eq!(library.library_id().unwrap(), old_id);
+    setup.clock.advance(DAY);
+
+    let trashed = library.delete_library(&trash).unwrap().unwrap();
+    let new_id = library.library_id().unwrap();
+    assert_ne!(new_id, old_id);
+    let opener = library.last_opener().unwrap().unwrap();
+    assert_eq!(
+        (
+            opener.computer_id,
+            opener.opened_at,
+            opener.app_version.as_str()
+        ),
+        (computer, setup.clock.now(), "1.2.3")
+    );
+    drop(library);
+    assert_eq!(Library::open(&root).unwrap().library_id().unwrap(), new_id);
+    assert_eq!(
+        Library::open(&trashed).unwrap().library_id().unwrap(),
+        old_id
+    );
+}
+
 #[test]
 fn deleting_is_refused_while_a_meeting_records_or_is_transcribed() {
     let mut setup = Setup::new();

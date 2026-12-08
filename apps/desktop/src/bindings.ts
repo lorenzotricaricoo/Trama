@@ -111,7 +111,10 @@ export const commands = {
 	 *  `backup_failed`.
 	 */
 	backupNow: (options?: InvokeOptions) => __TAURI_INVOKE<BackupPayload>("backup_now", undefined, options),
-	/**  The backups, newest first; `backup_failed` when the folder can't be read. */
+	/**
+	 *  The backups of the open library, newest first; `backup_failed` when the folder can't
+	 *  be read, `storage` when no library is open.
+	 */
 	listBackups: (options?: InvokeOptions) => __TAURI_INVOKE<BackupPayload[]>("list_backups", undefined, options),
 	/**  The settings kept in the library. */
 	librarySettings: (options?: InvokeOptions) => __TAURI_INVOKE<LibrarySettingsPayload>("library_settings", undefined, options),

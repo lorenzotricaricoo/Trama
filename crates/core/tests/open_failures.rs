@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use tempfile::TempDir;
-use trama_core::storage::backup::list_backups;
+use trama_core::storage::backup::{library_backups_dir, list_backups};
 use trama_core::storage::*;
 
 /// A library with some notes in it, closed: everything is in the database file, none of
@@ -109,17 +109,34 @@ fn a_damaged_database_is_found_before_anything_writes_to_it() {
     // A good backup, taken while the library was whole.
     let library =
         Library::open_with(dir.path(), OpenOptions::new().backups(backups.path())).unwrap();
+    let id = library.library_id().unwrap();
     let backup = library
         .prepare_backup(BackupReason::Manual)
         .unwrap()
         .write(backups.path())
         .unwrap();
     drop(library);
+    // A newer backup of another library in the same backups folder: never named for
+    // this one (#379).
+    let other_backup = {
+        // Taken a little later than this library's.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let other = TempDir::new().unwrap();
+        let library = Library::open(other.path()).unwrap();
+        library
+            .prepare_backup(BackupReason::Manual)
+            .unwrap()
+            .write(backups.path())
+            .unwrap()
+    };
+    assert!(other_backup.taken_at > backup.taken_at);
 
     // At an older schema too, so a migration (and its backup) would run if it got that far.
     set_schema_version(dir.path(), SCHEMA_VERSION - 1);
+    // The notes, in the second half of the file: the setting with the library's
+    // identifier, made with the first tables, is still readable.
     let pages = page_count(dir.path());
-    overwrite_pages(dir.path(), 3..pages / 2);
+    overwrite_pages(dir.path(), pages / 2..pages - 1);
     let before = std::fs::read(dir.path().join(DATABASE_FILE)).unwrap();
 
     let err =
@@ -137,9 +154,40 @@ fn a_damaged_database_is_found_before_anything_writes_to_it() {
         std::fs::read(dir.path().join(DATABASE_FILE)).unwrap(),
         before
     );
-    assert_eq!(list_backups(backups.path()).unwrap(), [backup]);
+    assert_eq!(
+        list_backups(&library_backups_dir(backups.path(), id)).unwrap(),
+        [backup]
+    );
     // And the library is not held: it can be opened again, and is still damaged.
     let err = Library::open(dir.path()).unwrap_err();
+    assert_eq!(
+        err.open_failure(),
+        OpenFailure::Damaged {
+            newest_backup: None,
+        }
+    );
+}
+
+/// When the library's identifier can't be read from the damaged database, no backup is
+/// named: it could be another library's.
+#[test]
+fn a_damaged_database_whose_identifier_is_lost_names_no_backup() {
+    let dir = closed_library();
+    let backups = TempDir::new().unwrap();
+    let library =
+        Library::open_with(dir.path(), OpenOptions::new().backups(backups.path())).unwrap();
+    library
+        .prepare_backup(BackupReason::Manual)
+        .unwrap()
+        .write(backups.path())
+        .unwrap();
+    drop(library);
+    // Every page but the first, which describes the tables.
+    let pages = page_count(dir.path());
+    overwrite_pages(dir.path(), 2..pages);
+
+    let err =
+        Library::open_with(dir.path(), OpenOptions::new().backups(backups.path())).unwrap_err();
     assert_eq!(
         err.open_failure(),
         OpenFailure::Damaged {

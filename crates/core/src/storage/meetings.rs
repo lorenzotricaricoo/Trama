@@ -6,7 +6,7 @@ use super::sources::{insert_version, live_source, load_source, load_version, tou
 use super::{
     Id, Library, Meeting, MeetingStatus, NewSegment, NewTrack, RecordingNote, Result, Segment,
     Source, SourceKind, StorageError, Timestamp, Track, Version, VersionOrigin, enum_column,
-    id_column, library_relative, new_id,
+    id_column, library_path, library_relative, new_id,
 };
 
 fn meeting_row(row: &Row<'_>) -> rusqlite::Result<Meeting> {
@@ -24,8 +24,11 @@ fn track_row(row: &Row<'_>) -> rusqlite::Result<Track> {
         id: id_column(row, 0)?,
         meeting_id: id_column(row, 1)?,
         role: enum_column(row, 2)?,
-        audio_path: row.get::<_, String>(3)?.into(),
-        timing_path: row.get::<_, Option<String>>(4)?.map(Into::into),
+        audio_path: library_path(&row.get::<_, String>(3)?),
+        timing_path: row
+            .get::<_, Option<String>>(4)?
+            .as_deref()
+            .map(library_path),
         device: row.get(5)?,
     })
 }

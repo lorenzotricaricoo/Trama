@@ -74,6 +74,19 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Changed
 
+- Your library is ready to move between a Mac and a Windows PC
+  ([#379](https://github.com/lorenzotricaricoo/Trama/issues/379)). A recording made on
+  Windows was stored in a way a Mac could not find; now both read it. Each library has an
+  identity of its own, and its backups live in a folder of their own inside **Backups**,
+  named after it: the copies of one library are listed, kept and removed apart from those
+  of another, and when a library is damaged Trama names a copy of that library only. The
+  copies already in Backups are moved into the folder of their library; a copy whose
+  library can't be told (made before this version, when you have used more than one
+  library) goes to `Backups/legacy`, where Trama keeps it and never removes it. Nothing is
+  deleted. Trama also notes which computer opened the library last, by an identifier made
+  on that computer, never its name; nothing shows it yet. **This version upgrades the
+  library**: an older Trama cannot open it afterwards.
+
 - When something fails, Trama now says why and offers the next step
   ([#353](https://github.com/lorenzotricaricoo/Trama/issues/353)). A summary or a curator
   reading stopped by a missing model, a refused key or the monthly budget says so, with

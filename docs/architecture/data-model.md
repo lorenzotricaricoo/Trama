@@ -51,7 +51,18 @@ Library/
 - **Backups** ([#345](https://github.com/lorenzotricaricoo/Trama/issues/345),
   `crates/core/src/storage/backup.rs`): verified copies of the database in `Backups`, in
   the app data folder next to `Library`, `Models` and `settings.json`, never inside the
-  library folder (deleting the library moves that folder to the Trash). A copy is taken:
+  library folder (deleting the library moves that folder to the Trash). `Backups` holds
+  one folder per library, named after the [library's identifier](#the-librarys-identifier)
+  (#379):
+
+  ```
+  Backups/
+  ├── <library id>/   the copies of one library: listed, counted and pruned on their own
+  ├── <library id>/   another library's, untouched by the first one's
+  └── legacy/         copies from before #379 whose library can't be known; never pruned
+  ```
+
+  A copy is taken:
   - before a migration, when a library at an older schema is opened: if it can't be
     written, no migration runs and opening fails (`MigrationBackupFailed`), so the
     database stays at its old version. A new library, or one already up to date, takes
@@ -72,17 +83,77 @@ Library/
 
   The name sorts by time and carries the schema version and the reason:
   `trama-backup-20261207T153012.345Z-schema13-daily.db` (UTC; `daily`,
-  `before_migration` or `manual`). After each copy, the old ones are pruned: the newest 7
-  daily or asked-for copies and the newest 3 taken before a migration are kept, the copy
-  just written always, and files in the folder that are not Trama backups are never
-  touched.
+  `before_migration` or `manual`). After each copy, the old ones of the same library are
+  pruned: the newest 7 daily or asked-for copies and the newest 3 taken before a migration
+  are kept, the copy just written always, and files in the folder that are not Trama
+  backups are never touched. The daily decision, the list in Settings › Data and privacy
+  › Backups and the backup named when a library is damaged also read that library's
+  folder only.
+
+  **The copy before a migration of a library from before #379**, which has no identifier
+  yet: the library is given its identifier first (one row in its `setting` table, which
+  every schema has and older builds ignore), then the copy is taken, so it lands in the
+  folder of its own library and carries the identifier itself, at its old schema; the
+  migrations that follow keep the identifier.
+
+  **Copies written flat in `Backups` before #379** are moved when a library opens
+  (`adopt_flat_backups`, logged with counts only): each copy whose name is a backup's is
+  opened read-only, and one that holds an identifier goes to that library's folder (this
+  one's or another's). One that holds none (every copy from before #379) goes to the
+  folder of the library being opened only when it is the only library the app has used:
+  the default one, with no other location chosen in Settings and no `TRAMA_LIBRARY`.
+  Otherwise it goes to `legacy/`, which nothing lists, counts or prunes. Nothing is ever
+  deleted, and nothing but Trama's own backups moves: other files, and a copy cut short
+  (`.partial`), stay where they are, and a copy whose name is already taken where it
+  would go stays too. Each move is a rename inside `Backups`, so the step is safe to
+  repeat at every start.
 
   A backup holds the database only: **not** the audio files, the provider keys (in the
   system's credential store) nor the app configuration (`settings.json`). Restoring one
   is a follow-up; by hand, a copy renamed `trama.db` in an empty folder opens as a
   library. Copying the library folder by hand is safe with the app closed.
 - **Paths** to audio files are stored relative to the library, so the folder can be
-  moved or restored elsewhere.
+  moved or restored elsewhere, and with `/` between their parts on every platform (#379):
+  `audio/<meeting id>/me.wav`, also on Windows. They are read with either separator
+  (`storage::library_path`), and migration 0015 rewrote the `\` a Windows build stored
+  before. That covers `track.audio_path`, `track.timing_path` and the list in
+  `trash.pending_audio`; no other path is stored in the library. A path that is not
+  relative (absolute, a drive, `..`) is refused when written and never touched when read.
+  No part of a stored path holds a `\` of its own (refused when written), so a Windows
+  path and a macOS path of the same file are the same text.
+- **Paths outside the library**, stored in the [app configuration](#app-configuration),
+  not in the library: `libraryDir`, the absolute location of the library on this
+  computer. Nothing else stored holds an absolute path.
+
+### The library's identifier
+
+A UUID (`setting` key `library.id`, `Library::library_id`), made once: when a library
+is created, or the first time a build with #379 opens it (before the backup that precedes
+its migration, see Backups above). It never changes for the life of the library: a copy
+of the database restored by hand keeps it. *Delete the library* makes **another**
+library: the new one gets an identifier of its own (it is not among the carried settings),
+so its backups go to a folder of their own, and the old library keeps its identifier and
+its backups. A library therefore never shares the backups folder of another one, and a
+backup's folder says which library it came from.
+
+### The last opener
+
+When the app opens a library for work, it records in it which computer did
+(`library.last_opener`, `Library::last_opener`), as JSON:
+
+| Field | Meaning |
+|-------|---------|
+| `computer_id` | The computer's identifier, from the app configuration (`computerId`): a UUID made once on that computer, never its name |
+| `opened_at` | When (UTC milliseconds) |
+| `app_version` | The version of Trama |
+| `platform` | `macos`, `windows` or `linux` |
+
+Only the app records it, with the library open for work (`OpenOptions::opener`); the
+check at open, a backup and the tools that open a library without an opener record
+nothing. The library made by *Delete the library* records the computer that made it.
+When the last opener was another computer, the log says so in one line, with the two
+identifiers only. Nothing in the interface shows it yet: it is the groundwork for handing
+a library over from one computer to another.
 
 ## Knowledge change events
 
@@ -369,6 +440,9 @@ Keychain and the database keeps only a reference.
 | `budget.enforce` | `true` to refuse model calls once the month's spend reaches the budget | `false` |
 | `curator.backlog_ready` | `true` once the user has answered or skipped the phase 2 welcome (#91), or has chosen a model for `extraction` in Settings (#117). From then on the sources the library had before the curator may be queued for it (#87); they still wait while `extraction` has no model. Not part of `LibrarySettings` | absent |
 | `curator.since` | When a build with the curator first opened the library (UTC milliseconds), written once when the library is opened. The live sources created before are the curator's backlog ([phase 2](#jobs-tasks-and-settings-of-phase-2)): every source of a library upgraded from 0.1.0, none of a new one. Not part of `LibrarySettings` | set on open |
+| `library.id` | The [library's identifier](#the-librarys-identifier), a UUID made once (#379). Not part of `LibrarySettings`, and not carried to a library made by *Delete the library* | set on open |
+| `library.last_opener` | The [computer that opened the library for work last](#the-last-opener), as JSON. Not part of `LibrarySettings` | absent until the app opens it |
+| `trash.pending_audio` | The audio of purged meetings not deleted from disk yet: a JSON list of paths relative to the library, with `/` ([trash and audio](#trash-and-audio)). Not part of `LibrarySettings` | absent |
 | `curator.backlog_reread` | Written once, when the backlog is over and the curator starts reading again the sources it read before the backlog was over (#117): an id taken at that moment (UUIDv7, so it sorts after the curations and jobs created before it). After *Clear what the curator knows* (#153) it holds the nil id, so that pass has nothing to read; a later upgrade that wants a real pass again must delete or replace the key. Not part of `LibrarySettings` | absent |
 
 Preferences of the app on one Mac (interface language, theme, microphone, global
@@ -512,7 +586,7 @@ what language models cost against a monthly budget.
 
 ## App configuration
 
-What belongs to one Mac rather than to the library lives in `settings.json`, next to the
+What belongs to one computer rather than to the library lives in `settings.json`, next to the
 default library location (`~/Library/Application Support/io.github.lorenzotricaricoo.trama/`),
 because some of it is needed before the library is opened. The file is JSON, written
 atomically; a value that can't be read gives its default, and keys written by a newer
@@ -530,6 +604,7 @@ overwritten (`settings_unreadable`).
 | `microphone` | Input device id | the system default |
 | `globalShortcut` | Shortcut to start and stop recording, as modifiers (`Control`, `Alt`, `Shift`, `Super`) and a `KeyboardEvent.code`, for example `Alt+Super+KeyR` | `Alt+Super+KeyR` (⌥⌘R) on macOS, `Control+Alt+KeyR` (Ctrl+Alt+R) elsewhere |
 | `onboarding` | Where the [first launch](../design/information-architecture.md#first-launch) stands: the step to resume at, or `done`. Written as `welcome` only for a new install (no `settings.json` and no library database) | absent: done |
+| `computerId` | This computer's identifier (#379): a UUID made at the first start and saved at once, never a name. A library records it as its [last opener](#the-last-opener). While the file can't be saved (`settings_unreadable`) a new one is made at each start | made at start |
 
 `TRAMA_LIBRARY` and `TRAMA_LOCALE` still override the library location and the language
 in development. Debug builds also read `TRAMA_FAKE_PERMISSIONS=<microphone>,<system audio>`
@@ -556,9 +631,8 @@ and what to do:
 Only a library that is not there is swapped for the default: the user can't do anything
 about it from Trama, and the default library is where the user's meetings went before a
 location was chosen. For every other reason the user must act on *that* library, and
-working in another one meanwhile would scatter meetings across two libraries; the daily
-backups of the other library would also push the last good copies of the chosen one out
-of the backups folder, which all libraries share. With no library open nothing can be
+working in another one meanwhile would scatter meetings across two libraries (their
+backups no longer mix since #379: each library has a folder of its own). With no library open nothing can be
 recorded (every command answers `storage`), so recording can't start anywhere the user
 has not seen. When the default library is the one chosen, or is the fallback and does not
 open either, its own reason is shown the same way.
@@ -573,10 +647,11 @@ the backup before a migration, the migrations, the repairs of a start), SQLite's
 `PRAGMA quick_check` runs on it through a read-only connection of its own, which can't
 change the file nor fold the write-ahead log into it when it closes. A database that fails
 it, or is not a database at all, is `Damaged`: nothing is migrated nor written, the lock is
-released, and the error names the newest backup in the backups folder (every backup there
-passed its own `integrity_check` when it was written). A backup's name does not say which
-library it came from, so after the user changed libraries the newest copy may be of
-another one; the notice gives its date in the name. `quick_check` checks every page,
+released, and the error names the newest backup **of that library**: the one in the folder
+of the identifier read from the damaged database, through a read-only connection (every
+backup there passed its own `integrity_check` when it was written). When the identifier
+can't be read (the damage reached it, or the library is from before #379), no backup is
+named, never another library's: the notice points to the backups folder. `quick_check` checks every page,
 table and index but not that each index matches its table, which the full
 `integrity_check` adds; on a library of 120 MB, mostly text and its search index, both took
 about half a second, and a library of ordinary size takes milliseconds.
@@ -680,6 +755,14 @@ database records the last one applied (`PRAGMA user_version`).
 - A library written by a newer version of Trama is refused rather than damaged.
 - Tests run every migration on a fresh database and upgrade an older one.
 - Foreign keys are enforced; a migration that breaks them fails.
+
+Most migrations add tables or columns. Those that also rewrite data already stored:
+
+| Migration | What it rewrites |
+|-----------|------------------|
+| `0005_audio_retention` | Puts the audio recorded before audio retention on hold (`audio_on_hold`) |
+| `0012_retired_doubts` | Marks the open and skipped doubts of retired kinds `obsolete` |
+| `0015_portable_paths` | Paths inside the library with `/` (#379): `track.audio_path`, `track.timing_path` and each path of `trash.pending_audio`, where they hold `\` and are relative (not starting with `/` or `\`, no drive). After it, a Trama older than 0015 refuses the library (`library_newer`) |
 
 ## Phase 2: knowledge
 

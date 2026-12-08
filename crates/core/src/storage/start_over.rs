@@ -40,7 +40,10 @@ const CLOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
 /// What may be in a library folder besides Trama's own files: what the Finder adds.
 const FINDER_FILES: &[&str] = &[".DS_Store", ".localized"];
 
-/// The library settings that go to the new library when the library is deleted.
+/// The library settings that go to the new library when the library is deleted. Not its
+/// identifier (#379): the new library is another one, with an identifier and a folder of
+/// backups of its own, and the old one's backups stay in theirs. Nor the last opener,
+/// written again for the new library.
 const CARRIED_SETTINGS: &[&str] = &[
     setting_key::MEETING_LANGUAGE,
     setting_key::AUDIO_RETENTION,
@@ -678,6 +681,11 @@ impl Library {
             let mut opened = Opened::open(&self.root, now, true, Some(lock), None)?;
             let transaction = opened.conn.transaction()?;
             carried.write(&transaction)?;
+            // Another library, with an identifier of its own (made when it was opened);
+            // the computer that deleted the old one opened it.
+            if let Some(opener) = &self.opener {
+                super::portable::record_opener(&transaction, opener, now)?;
+            }
             transaction.commit()?;
             Ok(opened)
         })();

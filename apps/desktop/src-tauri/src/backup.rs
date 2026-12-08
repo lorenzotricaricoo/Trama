@@ -6,15 +6,17 @@
 //!
 //! The folder is `Backups` in the app data folder, next to `Library`, `Models` and
 //! `settings.json`, never inside the library: deleting the library (#153) moves its folder
-//! to the Trash, and its backups must not go with it.
+//! to the Trash, and its backups must not go with it. It holds a folder for each library,
+//! named after the library's identifier (#379); the copies written flat in it before are
+//! moved into theirs when the library opens ([`adopt`]).
 
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime};
 use trama_core::jobs::SharedLibrary;
-use trama_core::storage::backup::{self, Backup, BackupReason};
-use trama_core::storage::{SourceBusy, StorageError};
+use trama_core::storage::backup::{self, Backup, BackupReason, UnknownCopies};
+use trama_core::storage::{Library, SourceBusy, StorageError};
 
 use crate::command::{CommandError, CommandResult, blocking, core};
 use crate::settings::path_text;
@@ -81,6 +83,26 @@ impl From<&Backup> for BackupPayload {
     }
 }
 
+/// Moves the backups written flat in the backups folder `root` before #379 into the
+/// folder of the library each belongs to (`backup::adopt_flat_backups`), once `library`
+/// is open. A copy that holds no identifier goes to this library's folder only when it is
+/// the `sole_library` this app data folder has used (the default one, no other location
+/// chosen nor forced); otherwise to `legacy`, where nothing counts or removes it. Nothing
+/// is deleted, and a failure is logged: the library opens anyway.
+pub fn adopt(root: &Path, library: &Library, sole_library: bool) {
+    let unknown = if sole_library {
+        UnknownCopies::ThisLibrary
+    } else {
+        UnknownCopies::Legacy
+    };
+    let adopted = library
+        .library_id()
+        .and_then(|id| backup::adopt_flat_backups(root, id, unknown));
+    if let Err(err) = adopted {
+        trama_core::diagnostic!("WARN", "cannot move the old backups: {}", err.code());
+    }
+}
+
 /// A core error as a code the interface translates; its kind goes to the log.
 fn error_code(err: StorageError) -> CommandError {
     trama_core::diagnostic!("WARN", "cannot back up the library: {}", err.code());
@@ -130,9 +152,14 @@ fn back_up_now(
     Ok(BackupPayload::from(&backup))
 }
 
-/// The backups in `dir`, newest first.
-fn backups_in(dir: &Path) -> CommandResult<Vec<BackupPayload>> {
-    let backups = backup::list_backups(dir).map_err(error_code)?;
+/// The backups of `library` in the backups folder `root`, newest first: those in its own
+/// folder only.
+fn backups_in(library: &SharedLibrary, root: &Path) -> CommandResult<Vec<BackupPayload>> {
+    let id = trama_core::jobs::lock(library)
+        .library_id()
+        .map_err(error_code)?;
+    let backups =
+        backup::list_backups(&backup::library_backups_dir(root, id)).map_err(error_code)?;
     Ok(backups.iter().map(BackupPayload::from).collect())
 }
 
@@ -151,13 +178,15 @@ pub async fn backup_now(app: AppHandle) -> CommandResult<BackupPayload> {
     .await
 }
 
-/// The backups, newest first; `backup_failed` when the folder can't be read.
+/// The backups of the open library, newest first; `backup_failed` when the folder can't
+/// be read, `storage` when no library is open.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn list_backups(app: AppHandle) -> CommandResult<Vec<BackupPayload>> {
     blocking(app, |app| {
+        let core = core(app)?;
         let dir = backups_dir(app).map_err(|_| CommandError::new(BACKUP_FAILED))?;
-        backups_in(&dir)
+        backups_in(&core.library, &dir)
     })
     .await
 }
@@ -221,7 +250,7 @@ mod tests {
         library.create_note("Kickoff", "Some words").unwrap();
         let library: SharedLibrary = Arc::new(Mutex::new(library));
         let backups = dir.path().join("Backups");
-        assert_eq!(backups_in(&backups), Ok(Vec::new()));
+        assert_eq!(backups_in(&library, &backups), Ok(Vec::new()));
 
         assert_eq!(
             back_up_now(&library, true, &backups),
@@ -229,7 +258,13 @@ mod tests {
         );
         let taken = back_up_now(&library, false, &backups).unwrap();
         assert_eq!(taken.reason, "manual");
-        assert_eq!(backups_in(&backups).unwrap(), [taken]);
+        assert_eq!(
+            backups_in(&library, &backups).unwrap(),
+            std::slice::from_ref(&taken)
+        );
+        // In the library's own folder.
+        let id = trama_core::jobs::lock(&library).library_id().unwrap();
+        assert!(Path::new(&taken.path).starts_with(backup::library_backups_dir(&backups, id)));
 
         // A meeting the core sees recording: the same refusal, and nothing written.
         trama_core::jobs::lock(&library)
@@ -239,6 +274,6 @@ mod tests {
             back_up_now(&library, false, &backups),
             Err(CommandError::new(LIBRARY_RECORDING))
         );
-        assert_eq!(backups_in(&backups).unwrap().len(), 1);
+        assert_eq!(backups_in(&library, &backups).unwrap().len(), 1);
     }
 }

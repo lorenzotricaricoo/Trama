@@ -15,8 +15,9 @@ mod pipeline;
 mod real_engine;
 mod timeline;
 mod trashed;
+mod windows_paths;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
