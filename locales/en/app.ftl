@@ -420,19 +420,19 @@ quit-unsaved = A note is not saved yet, so { -brand } stayed open. Quit again wi
 ## Import of Markdown and text files as notes
 
 import-notes = Import notes…
-import-dialog-title = Import Markdown and text files as notes
-import-dialog-filter = Markdown and text files
+import-dialog-title = Import notes and documents
+import-dialog-filter = Markdown, text and Word files
 # Shown over the window while files are dragged onto it.
 import-drop-title = Drop to import as notes
-import-drop-body = Each Markdown or text file becomes a note. Folders work too.
+import-drop-body = Each Markdown or text file becomes a note, each Word file a document. Folders work too.
 import-done-one = Imported “{ $title }”.
 import-done = Imported { $count } notes.
 import-none = No notes imported.
 # A few file names, then how many others: “a.md, b.md and 3 more”.
 import-files-more = { $names } and { $count } more
 import-skip-unsupported = { $count ->
-    [one] { $files } can't be imported: { -brand } imports Markdown and text files.
-   *[other] { $files } can't be imported: { -brand } imports Markdown and text files.
+    [one] { $files } can't be imported: { -brand } imports Markdown, text and Word (.docx) files.
+   *[other] { $files } can't be imported: { -brand } imports Markdown, text and Word (.docx) files.
 }
 import-skip-not_text = { $count ->
     [one] { $files } isn't text { -brand } can read (UTF-8 or UTF-16).
@@ -441,6 +441,26 @@ import-skip-not_text = { $count ->
 import-skip-too_large = { $count ->
     [one] { $files } is larger than { $limit }.
    *[other] { $files } are larger than { $limit }.
+}
+import-skip-document_too_large = { $count ->
+    [one] { $files } is larger than { $limit }.
+   *[other] { $files } are larger than { $limit }.
+}
+import-skip-too_long = { $count ->
+    [one] { $files } has more text than { -brand } reads at once.
+   *[other] { $files } have more text than { -brand } reads at once.
+}
+import-skip-encrypted = { $count ->
+    [one] { $files } is protected by a password: save a copy without it, and import that.
+   *[other] { $files } are protected by a password: save a copy without it, and import that.
+}
+import-skip-no_text = { $count ->
+    [one] { $files } has no text in it.
+   *[other] { $files } have no text in them.
+}
+import-skip-damaged = { $count ->
+    [one] { $files } is damaged, or isn't really a Word document.
+   *[other] { $files } are damaged, or aren't really Word documents.
 }
 import-skip-unreadable = { $count ->
     [one] { $files } can't be read.

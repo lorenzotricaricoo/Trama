@@ -222,8 +222,9 @@ function Shell({
     nav.navigate('note');
   };
 
-  // Markdown and text files dropped on the window or chosen with ⌘O become notes (#57). One note
-  // opens; several show in Sources, which reads its list again on the `knowledge` event.
+  // Markdown and text files dropped on the window or chosen with ⌘O become notes (#57), Word
+  // files documents (#433). One note opens; several files, or a document (it has no page
+  // of its own yet), show in Sources, which reads its list again on the `knowledge` event.
   const noteImport = useNoteImport({
     t,
     onImported: (result) => {
@@ -231,7 +232,7 @@ function Shell({
       const [first, ...others] = result.imported;
       if (!first) return;
       bar.close();
-      if (others.length === 0) nav.navigate('note', first.id);
+      if (others.length === 0 && first.kind === 'note') nav.navigate('note', first.id);
       else nav.navigate('sources');
     },
     onFailed: (error) => notice.show(t('import-failed', { code: errorCode(error) })),

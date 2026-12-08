@@ -399,7 +399,7 @@ The file a document was read from (migration 0017).
 | `file_bytes` | Its size |
 | `sha256` | The hash of its bytes: the same file loaded again is found by it, whatever its name |
 | `page_count` | For a PDF; empty otherwise |
-| `original_path` | Trama's copy of the file, relative to the library and with `/` (`documents/<source id>/<file name>`), kept beside the database like audio; empty when there is none |
+| `original_path` | Trama's copy of the file, relative to the library and with `/` (`documents/<source id>/original.<format>`: named after its format, so the path is valid on every system; the user's name is in `file_name`), kept beside the database like audio and not in its backup; empty when there is none |
 | `imported_at` | When it was loaded |
 
 **Document page**: `version_id`, `page`, `char_start`: where each page of a PDF starts in

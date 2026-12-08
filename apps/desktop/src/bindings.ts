@@ -1106,10 +1106,12 @@ export type ImportPayload = {
 	skipped: SkippedFilePayload[],
 };
 
-/**  A note created by an import. */
+/**  A note or a document created by an import. */
 export type ImportedNotePayload = {
 	id: string,
 	title: string,
+	/**  `note` or `document`. */
+	kind: SourceKind,
 };
 
 /**  A microphone, as the frontend sees it. */
@@ -1945,11 +1947,12 @@ export type SegmentPayload = {
 };
 
 /**  Why a file was not imported (`trama_core::import::SkipReason`). */
-export type SkipReason = "unsupported" | "not_text" | "too_large" | "unreadable" | "duplicate" | "too_many";
+export type SkipReason = "unsupported" | "not_text" | "too_large" | "document_too_large" | "too_long" | "encrypted" | "no_text" | "damaged" | "unreadable" | "duplicate" | "too_many";
 
 /**
  *  A file an import left out, by name, with the reason as a code the interface translates:
- *  `unsupported`, `not_text`, `too_large`, `unreadable`, `duplicate` or `too_many`.
+ *  `unsupported`, `not_text`, `too_large`, `document_too_large`, `too_long`, `encrypted`,
+ *  `no_text`, `damaged`, `unreadable`, `duplicate` or `too_many`.
  */
 export type SkippedFilePayload = {
 	name: string,
@@ -2015,7 +2018,7 @@ export type SourcePagePayload = {
 /**  A row of the Sources list. */
 export type SourceRow = {
 	id: string,
-	/**  `meeting` or `note`. */
+	/**  `meeting`, `note` or `document`. */
 	kind: SourceKind,
 	/**  Empty until a summary or the user gives one. */
 	title: string,
