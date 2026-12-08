@@ -141,9 +141,11 @@ Then:
 - Ask about your meetings, notes and documents and get an answer with its sources (#432).
   The screen *Ask* is in `main` (#451), with conversations that are kept; the model is the
   task *Answers*. Its prompt has not been run on a real model yet (#438): the maintainer
-  chose on 8 December 2026 to merge the screen before that run. Then: vectors next to the
-  full-text search (the task *Embeddings* and where the vectors are kept), a row in the
-  command bar, *Check this model* for *Answers*.
+  chose on 8 December 2026 to merge the screen before that run. With a model for the task
+  *Embeddings*, the library is indexed in the background (#470) and a question is found
+  by its meaning too, in one ranking with its words (#471); no real embedding model has
+  been called yet, so how well it finds and how long a library takes to index are not
+  measured. Then: a row in the command bar, *Check this model* for *Answers*.
 - What changed this week, on one page that can be copied.
 - Documents (#433). Text files become notes (#435). Word files and PDFs become documents,
   sources of a kind of their own that keep the original file (#459, #460, #465, in `main`):
@@ -210,4 +212,5 @@ platform. The hand-over itself is not started.
 | Documents as sources | **Decided, 8 December 2026** (#433): a kind of source of their own, not a note with a file beside it; text files stay notes; Word first, then PDF read by a pure Rust library in a process of its own, with the system's reading of scanned pages from the start; the original kept in the library beside the database, as audio is; no estimate of the spending before a long document is read. Scanned pages (#462): the first 50 of a file, in the user's Windows languages, and a scan on a computer with no text recognition says so |
 | Which SQLite extension holds the vectors | **Decided, 8 December 2026:** sqlite-vec. The build was tried (#443): it compiles with the SQLite Trama ships and a table of vectors survives a backup and a restore, on Windows and on Linux; macOS was not built, and is built on the maintainer's Mac before it is released. Registering it needs `unsafe`, which the workspace denies: one exception, in one file, with its reasons, accepted with the decision |
 | The chat's smaller choices: what is embedded, a change of embedding model, the answers that cite a source deleted for good, conversations in the export, deleting a conversation, how the two searches are merged | The proposals N2, N4 and N6 to N10 in #432 |
+| The index's numbers: a piece of about 600 characters, a 15-minute wait after a failed indexing, the 30 nearest pieces for a question with no distance beyond which one is left out (so a question always reaches the *Answers* model once the library is indexed) | As built (#470, #471). Proposal: keep them until a real embedding model has been run on a real library, then set them from what is seen |
 | Which library reads PDF | **Decided, 8 December 2026** ([ADR 0012](docs/adr/0012-pdf-reader.md)): `pdf_oxide`, in a child process with a deadline and a memory limit, with checks of its own (protected, damaged, pages with no text); `lopdf` if real files show it is not good enough. The try was on generated files: real files of the maintainer's before it is released |
