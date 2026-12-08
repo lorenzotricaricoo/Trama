@@ -9,7 +9,7 @@ use common::{MINUTE, library};
 use tempfile::TempDir;
 use trama_core::import::{
     MAX_FILE_BYTES, SkipReason, collect_files, import_files, import_into, queue_curations,
-    read_markdown, title_of,
+    read_note_file, title_of,
 };
 use trama_core::storage::*;
 
@@ -143,7 +143,7 @@ fn files_that_are_not_markdown_text_or_too_big_are_skipped() {
         skipped,
         [
             ("big.md".into(), SkipReason::TooLarge),
-            ("foto.png".into(), SkipReason::NotMarkdown),
+            ("foto.png".into(), SkipReason::Unsupported),
             ("gone.md".into(), SkipReason::Unreadable),
             ("latin1.md".into(), SkipReason::NotText),
             ("nul.md".into(), SkipReason::NotText),
@@ -228,6 +228,38 @@ fn a_folder_imports_the_markdown_files_inside_it() {
 }
 
 #[test]
+fn text_files_become_notes_too_in_utf8_or_utf16() {
+    let files = TempDir::new().unwrap();
+    let root = files.path().join("Cartella");
+    // Windows line endings, kept as they are.
+    let text = "Riunione fornitori\r\n\r\nMarco manda l'offerta entro venerdì.\r\n";
+    write(&root, "Fornitori.txt", text.as_bytes(), MAY_2025);
+    // What Notepad writes when asked for "Unicode": UTF-16, little-endian, with its mark.
+    let mut utf16 = vec![0xff, 0xfe];
+    utf16.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+    write(&root, "sub/Offerta.TXT", &utf16, MAY_2025);
+    write(&root, "Contratto.pdf", b"%PDF-1.7", MAY_2025);
+    let slides = write(files.path(), "Slide.pptx", b"PK", MAY_2025);
+    let (_dir, _clock, mut library) = library();
+
+    let report = import_into(&mut library, &[root, slides]).unwrap();
+    let titles: Vec<&str> = report.imported.iter().map(|i| i.title.as_str()).collect();
+    assert_eq!(titles, ["Fornitori", "Offerta"]);
+    for imported in &report.imported {
+        let note = library.source(imported.id).unwrap();
+        assert_eq!(note.kind, SourceKind::Note);
+        let version = library.current_version(note.id).unwrap().unwrap();
+        assert_eq!(version.body.as_deref(), Some(text));
+    }
+    // A PDF inside a folder is left alone, as an image is; a file given on its own that
+    // Trama does not import is said.
+    assert_eq!(
+        reasons(&report),
+        [("Slide.pptx".into(), SkipReason::Unsupported)]
+    );
+}
+
+#[test]
 fn titles_come_from_the_file_name() {
     assert_eq!(title_of(Path::new("/x/Weekly  sync\t.md")), "Weekly sync");
     assert_eq!(title_of(Path::new("/x/note.v2.md")), "note.v2");
@@ -248,7 +280,7 @@ fn a_byte_order_mark_is_not_part_of_the_text() {
         "\u{feff}# Titolo".as_bytes(),
         MAY_2025,
     );
-    assert_eq!(read_markdown(&path).unwrap().body, "# Titolo");
+    assert_eq!(read_note_file(&path).unwrap().body, "# Titolo");
 }
 
 struct NoEvents;

@@ -149,7 +149,7 @@ describe('importMessage', () => {
       imported: [],
       skipped: [
         { name: 'a.md', reason: 'duplicate' },
-        { name: 'foto.png', reason: 'not_markdown' },
+        { name: 'foto.png', reason: 'unsupported' },
         { name: 'b.md', reason: 'too_large' },
         { name: 'c.md', reason: 'too_large' },
         { name: 'd.md', reason: 'too_large' },
@@ -157,15 +157,16 @@ describe('importMessage', () => {
       ],
     };
     expect(importMessage(t, result)).toBe(
-      "No notes imported. latin1.md isn't UTF-8 text. " +
+      "No notes imported. latin1.md isn't text Trama can read (UTF-8 or UTF-16). " +
         'b.md, c.md and 1 more are larger than 2 MB. ' +
-        "foto.png isn't a Markdown file. a.md is already in Trama.",
+        "foto.png can't be imported: Trama imports Markdown and text files. " +
+        'a.md is already in Trama.',
     );
     expect(importMessage(it_, result)).toContain('b.md, c.md e altri 1 superano 2 MB.');
   });
 });
 
-describe('Importing Markdown files (#57)', () => {
+describe('Importing Markdown and text files (#57, #433)', () => {
   it('shows where to drop while files are held over the window', async () => {
     renderApp();
     await waitFor(() => expect(webview.handler).toBeDefined());
@@ -177,7 +178,7 @@ describe('Importing Markdown files (#57)', () => {
   });
 
   it('turns dropped files into notes listed in Sources, saying what was skipped', async () => {
-    core.skip.set('foto.png', 'not_markdown');
+    core.skip.set('foto.png', 'unsupported');
     renderApp();
     await waitFor(() => expect(webview.handler).toBeDefined());
     act(() => webview.drag({ type: 'enter', paths: ['/n/Piano.md'], position }));
@@ -199,7 +200,9 @@ describe('Importing Markdown files (#57)', () => {
     expect(await within(list).findByText('Piano')).toBeInTheDocument();
     expect(within(list).getByText('Diario')).toBeInTheDocument();
     expect(
-      screen.getByText("Imported 2 notes. foto.png isn't a Markdown file."),
+      screen.getByText(
+        "Imported 2 notes. foto.png can't be imported: Trama imports Markdown and text files.",
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByText('Drop to import as notes')).toBeNull();
   });
@@ -220,8 +223,8 @@ describe('Importing Markdown files (#57)', () => {
     fireEvent.keyDown(window, { key: 'o', code: 'KeyO', metaKey: true });
     await waitFor(() => expect(commands('import_notes')).toHaveLength(1));
     expect(commands('choose_notes_to_import')[0]?.args).toEqual({
-      title: 'Import Markdown files as notes',
-      filter: 'Markdown files',
+      title: 'Import Markdown and text files as notes',
+      filter: 'Markdown and text files',
     });
     expect(await screen.findByText('Imported 2 notes.')).toBeInTheDocument();
   });

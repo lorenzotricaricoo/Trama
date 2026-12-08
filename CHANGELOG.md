@@ -7,6 +7,14 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
+### Added
+
+- Text files become notes, as Markdown files do
+  ([#435](https://github.com/lorenzotricaricoo/Trama/issues/435)). Drop a `.txt` file (or
+  a folder of them) on the window, or choose it with *Import notes…*, and the curator reads
+  it. Text saved as "Unicode" by Notepad is read too. A file Trama doesn't import now says
+  which formats it does.
+
 ## [0.2.8] - 2026-12-08
 
 The first release for Windows: an installer for Windows 10 and 11 (x64) is attached to

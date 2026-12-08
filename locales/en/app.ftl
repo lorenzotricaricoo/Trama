@@ -236,7 +236,7 @@ home-curator-failed = Couldn’t read what the curator did.
 home-empty-body = Your latest meetings and recent notes will appear here. Start by recording a meeting or writing a note.
 sources-description = Meetings, notes and documents, kept as you brought them.
 sources-empty-title = Everything you bring into { -brand } lands here
-sources-empty-body = Record a meeting, write a note or drop Markdown files here to start.
+sources-empty-body = Record a meeting, write a note or drop Markdown or text files here to start.
 home-title = Overview
 home-latest-meetings = Latest meetings
 home-all-sources = All sources
@@ -416,26 +416,26 @@ sources-list-label = Sources
 # Shown when quitting is cancelled because a note could not be saved.
 quit-unsaved = A note is not saved yet, so { -brand } stayed open. Quit again within 30 seconds to quit anyway.
 
-## Import of Markdown files as notes
+## Import of Markdown and text files as notes
 
 import-notes = Import notes…
-import-dialog-title = Import Markdown files as notes
-import-dialog-filter = Markdown files
+import-dialog-title = Import Markdown and text files as notes
+import-dialog-filter = Markdown and text files
 # Shown over the window while files are dragged onto it.
 import-drop-title = Drop to import as notes
-import-drop-body = Each Markdown file becomes a note. Folders work too.
+import-drop-body = Each Markdown or text file becomes a note. Folders work too.
 import-done-one = Imported “{ $title }”.
 import-done = Imported { $count } notes.
 import-none = No notes imported.
 # A few file names, then how many others: “a.md, b.md and 3 more”.
 import-files-more = { $names } and { $count } more
-import-skip-not_markdown = { $count ->
-    [one] { $files } isn't a Markdown file.
-   *[other] { $files } aren't Markdown files.
+import-skip-unsupported = { $count ->
+    [one] { $files } can't be imported: { -brand } imports Markdown and text files.
+   *[other] { $files } can't be imported: { -brand } imports Markdown and text files.
 }
 import-skip-not_text = { $count ->
-    [one] { $files } isn't UTF-8 text.
-   *[other] { $files } aren't UTF-8 text.
+    [one] { $files } isn't text { -brand } can read (UTF-8 or UTF-16).
+   *[other] { $files } aren't text { -brand } can read (UTF-8 or UTF-16).
 }
 import-skip-too_large = { $count ->
     [one] { $files } is larger than { $limit }.

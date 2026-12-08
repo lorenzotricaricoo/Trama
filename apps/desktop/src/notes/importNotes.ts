@@ -18,10 +18,10 @@ export type { SkipReason } from '../bindings';
 /** What an import did (see `import_notes` in `src-tauri/src/notes.rs`). */
 export type ImportResult = ImportPayload;
 
-/** Imports Markdown files, and the Markdown files inside folders, as notes. */
+/** Imports Markdown and text files, and those inside folders, as notes. */
 const importNotes = (paths: string[]) => commands.importNotes(paths);
 
-/** Asks for Markdown files in the system's open panel; empty when cancelled. */
+/** Asks for Markdown and text files in the system's open panel; empty when cancelled. */
 const chooseNotesToImport = (title: string, filter: string) =>
   commands.chooseNotesToImport(title, filter);
 
@@ -29,7 +29,7 @@ const chooseNotesToImport = (title: string, filter: string) =>
 export const REASONS = allValues<SkipReason>()([
   'not_text',
   'too_large',
-  'not_markdown',
+  'unsupported',
   'unreadable',
   'duplicate',
   'too_many',
@@ -76,7 +76,7 @@ interface NoteImportOptions {
 }
 
 /**
- * Importing Markdown files as notes (#57): files dropped on the window, or chosen with
+ * Importing Markdown and text files as notes (#57, #433): files dropped on the window, or chosen with
  * ⌘O. `dragging` is true while files are held over the window. One import runs at a time.
  */
 export function useNoteImport({ t, onImported, onFailed }: NoteImportOptions) {

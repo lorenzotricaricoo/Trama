@@ -170,7 +170,7 @@ pub(crate) mod unions {
     ts_union! {
         /// Why a file was not imported (`trama_core::import::SkipReason`).
         pub SkipReason {
-            NotMarkdown = "not_markdown",
+            Unsupported = "unsupported",
             NotText = "not_text",
             TooLarge = "too_large",
             Unreadable = "unreadable",

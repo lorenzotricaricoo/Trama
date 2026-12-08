@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
-use trama_core::import::{ImportReport, MARKDOWN_EXTENSIONS, import_files};
+use trama_core::import::{ImportReport, NOTE_EXTENSIONS, import_files};
 use trama_core::knowledge::views::SourceRow;
 use trama_core::knowledge::views::search::matched_str;
 use trama_core::knowledge::views::trash::{self, SourceCounts};
@@ -443,7 +443,7 @@ pub struct ImportedNotePayload {
 }
 
 /// A file an import left out, by name, with the reason as a code the interface translates:
-/// `not_markdown`, `not_text`, `too_large`, `unreadable`, `duplicate` or `too_many`.
+/// `unsupported`, `not_text`, `too_large`, `unreadable`, `duplicate` or `too_many`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -523,7 +523,7 @@ pub async fn choose_notes_to_import(
             .dialog()
             .file()
             .set_title(title)
-            .add_filter(filter, MARKDOWN_EXTENSIONS)
+            .add_filter(filter, NOTE_EXTENSIONS)
             .blocking_pick_files();
         Ok(picked
             .unwrap_or_default()
@@ -836,7 +836,7 @@ mod tests {
         let json = serde_json::to_value(import_payload(&report)).unwrap();
         assert_eq!(json["imported"][0]["title"], "Piano");
         assert_eq!(json["skipped"][0]["name"], "foto.png");
-        assert_eq!(json["skipped"][0]["reason"], "not_markdown");
+        assert_eq!(json["skipped"][0]["reason"], "unsupported");
     }
 
     #[test]

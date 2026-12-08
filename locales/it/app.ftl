@@ -236,7 +236,7 @@ home-curator-failed = Non riesco a leggere quello che ha fatto il curatore.
 home-empty-body = Qui compariranno gli ultimi meeting e le note recenti. Inizia registrando un meeting o scrivendo una nota.
 sources-description = Meeting, note e documenti, tenuti così come li hai portati.
 sources-empty-title = Qui arriva tutto quello che porti in { -brand }
-sources-empty-body = Inizia registrando un meeting, scrivendo una nota o trascinando qui dei file Markdown.
+sources-empty-body = Inizia registrando un meeting, scrivendo una nota o trascinando qui dei file Markdown o di testo.
 home-title = Panoramica
 home-latest-meetings = Ultimi meeting
 home-all-sources = Tutte le fonti
@@ -428,26 +428,26 @@ sources-list-label = Fonti
 # Shown when quitting is cancelled because a note could not be saved.
 quit-unsaved = Una nota non è ancora salvata, quindi { -brand } è rimasta aperta. Esci di nuovo entro 30 secondi per uscire comunque.
 
-## Importazione di file Markdown come note
+## Importazione di file Markdown e di testo come note
 
 import-notes = Importa note…
-import-dialog-title = Importa file Markdown come note
-import-dialog-filter = File Markdown
+import-dialog-title = Importa file Markdown e di testo come note
+import-dialog-filter = File Markdown e di testo
 # Mostrato sopra la finestra mentre ci si trascinano sopra dei file.
 import-drop-title = Rilascia per importare come note
-import-drop-body = Ogni file Markdown diventa una nota. Anche le cartelle.
+import-drop-body = Ogni file Markdown o di testo diventa una nota. Anche le cartelle.
 import-done-one = Importata “{ $title }”.
 import-done = Importate { $count } note.
 import-none = Nessuna nota importata.
 # Alcuni nomi di file, poi quanti altri: “a.md, b.md e altri 3”.
 import-files-more = { $names } e altri { $count }
-import-skip-not_markdown = { $count ->
-    [one] { $files } non è un file Markdown.
-   *[other] { $files } non sono file Markdown.
+import-skip-unsupported = { $count ->
+    [one] { $files } non si può importare: { -brand } importa file Markdown e di testo.
+   *[other] { $files } non si possono importare: { -brand } importa file Markdown e di testo.
 }
 import-skip-not_text = { $count ->
-    [one] { $files } non è testo UTF-8.
-   *[other] { $files } non sono testo UTF-8.
+    [one] { $files } non è testo che { -brand } sa leggere (UTF-8 o UTF-16).
+   *[other] { $files } non sono testo che { -brand } sa leggere (UTF-8 o UTF-16).
 }
 import-skip-too_large = { $count ->
     [one] { $files } supera { $limit }.

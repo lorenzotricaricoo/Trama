@@ -1907,11 +1907,11 @@ export type SegmentPayload = {
 };
 
 /**  Why a file was not imported (`trama_core::import::SkipReason`). */
-export type SkipReason = "not_markdown" | "not_text" | "too_large" | "unreadable" | "duplicate" | "too_many";
+export type SkipReason = "unsupported" | "not_text" | "too_large" | "unreadable" | "duplicate" | "too_many";
 
 /**
  *  A file an import left out, by name, with the reason as a code the interface translates:
- *  `not_markdown`, `not_text`, `too_large`, `unreadable`, `duplicate` or `too_many`.
+ *  `unsupported`, `not_text`, `too_large`, `unreadable`, `duplicate` or `too_many`.
  */
 export type SkippedFilePayload = {
 	name: string,

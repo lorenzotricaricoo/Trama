@@ -373,12 +373,14 @@ place, which is **sealed** when either:
 
 The database refuses changes to a sealed version.
 
-**Imported notes** come from Markdown files (dropped on the window or chosen with ⌘O):
-the title is the file name without the extension, the text is the file as it is, and
-the first version is sealed at once, so the imported text stays in the history once the
-note is edited. A file is skipped, with the reason shown to the user, when it is not
-Markdown, not UTF-8 text, larger than 2 MB, or matches a note with the same title and
-current text (the same file imported again).
+**Imported notes** come from Markdown and plain text files (`.md`, `.markdown`, `.txt`,
+`.text`, dropped on the window or chosen with ⌘O): the title is the file name without the
+extension, the text is the file as it is (without its byte order mark), and the first
+version is sealed at once, so the imported text stays in the history once the note is
+edited. A file is skipped, with the reason shown to the user, when it is of another
+format, not text (UTF-8, or UTF-16 with its byte order mark; no other encoding is
+guessed), larger than 2 MB, or matches a note with the same title and current text (the
+same file imported again).
 
 ### Meeting
 
