@@ -61,6 +61,9 @@ fn fresh_database_gets_every_migration() {
         "curation_reply",
         "maintenance_check",
         "summary_search",
+        "embedding_piece",
+        "embedding",
+        "embedding_stale",
     ] {
         assert!(tables.iter().any(|t| t == table), "missing table {table}");
     }

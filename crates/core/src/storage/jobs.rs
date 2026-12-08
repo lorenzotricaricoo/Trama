@@ -68,14 +68,17 @@ text_enum! {
         /// Write a new version of a stale project or person page (phase 2); the target is
         /// a page.
         WritePage = "write_page",
+        /// Keep the vectors of the library up to date with its text, for the Embeddings
+        /// model chosen; it has no target.
+        Embed = "embed",
     }
 }
 
 impl JobKind {
-    /// Whether a job of this kind works on a target (a source or a page); `maintain` does
-    /// not.
+    /// Whether a job of this kind works on a target (a source or a page); the passes
+    /// `maintain` and `embed` do not.
     pub const fn has_target(self) -> bool {
-        !matches!(self, Self::Maintain)
+        !matches!(self, Self::Maintain | Self::Embed)
     }
 }
 

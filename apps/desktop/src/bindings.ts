@@ -1251,7 +1251,7 @@ export type ItemView = {
 };
 
 /**  What a job does (`JobKind`). */
-export type JobKind = "transcribe" | "summarize" | "delete_audio" | "curate" | "maintain" | "write_page";
+export type JobKind = "transcribe" | "summarize" | "delete_audio" | "curate" | "maintain" | "write_page" | "embed";
 
 /**  A job as the frontend sees it. */
 export type JobPayload = {

@@ -131,6 +131,7 @@ job-delete_audio = Deleting audio
 job-curate = The curator is reading
 job-maintain = The curator is tidying up
 job-write_page = The curator is writing a page
+job-embed = Indexing the library
 job-queued = Waiting
 # The curator's sources wait for its model (Settings › Providers and models).
 job-waiting-curator-model = Curator paused: no model chosen
@@ -189,6 +190,7 @@ activity-task-curate = Curator reading
 activity-task-write_page = Writing page
 activity-task-delete_audio = Deleting audio
 activity-task-maintain = Curator tidying up
+activity-task-embed = Indexing the library
 # The jobs that failed (also before a restart), in the list the top bar's pill opens; each has Try again.
 activity-failed-title = Failed
 activity-failed = Failed

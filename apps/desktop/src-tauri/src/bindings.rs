@@ -133,6 +133,7 @@ pub(crate) mod unions {
             Curate = "curate",
             Maintain = "maintain",
             WritePage = "write_page",
+            Embed = "embed",
         }
     }
     ts_union! {

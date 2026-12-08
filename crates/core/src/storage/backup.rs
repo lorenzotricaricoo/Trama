@@ -57,7 +57,7 @@ use rusqlite::{Connection, OpenFlags};
 use super::usage::{civil_from_days, days_from_civil};
 use super::{
     BUSY_TIMEOUT, DATABASE_FILE, Id, Library, Result, SourceBusy, StorageError, Timestamp,
-    migrations, names, portable,
+    migrations, portable, register_functions,
 };
 use crate::jobs::{SharedLibrary, lock};
 use crate::storage::DAY_MS;
@@ -381,7 +381,7 @@ impl BackupSource {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
-        names::register(&conn)?;
+        register_functions(&conn)?;
         let backup = write_verified(
             &conn,
             &dir,
@@ -625,8 +625,9 @@ pub(super) fn check_copy(path: &Path, schema_version: u32) -> Result<()> {
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(sqlite)?;
-    // Its indexes sort names with Trama's collation: the check needs it to read them.
-    names::register(&conn).map_err(sqlite)?;
+    // Its indexes sort names with Trama's collation, and its vectors are sqlite-vec's:
+    // the check needs both to read them.
+    register_functions(&conn).map_err(sqlite)?;
     let problems: Vec<String> = conn
         .prepare("PRAGMA integrity_check")
         .and_then(|mut stmt| {

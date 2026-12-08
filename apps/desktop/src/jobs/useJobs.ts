@@ -13,6 +13,7 @@ export const JOB_KINDS = allValues<JobKind>()([
   'curate',
   'maintain',
   'write_page',
+  'embed',
 ]);
 
 /** A background job, as sent by the core (see `src-tauri/src/jobs.rs`). */
