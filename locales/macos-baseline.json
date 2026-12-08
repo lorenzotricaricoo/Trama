@@ -1,0 +1,926 @@
+{
+  "en": {
+    "onboarding-everyday-desc": [
+      {
+        "args": {},
+        "text": "Start a meeting, write a note and follow the processing from the menu bar. Closing the window keeps Trama running there; quit from its menu or with ⌘Q."
+      }
+    ],
+    "onboarding-everyday-title": [
+      {
+        "args": {},
+        "text": "Always at hand, in the menu bar"
+      }
+    ],
+    "onboarding-mic-denied": [
+      {
+        "args": {},
+        "text": "Microphone access is off. Turn on Trama in System Settings › Privacy & Security › Microphone, then check again."
+      }
+    ],
+    "onboarding-mic-restricted": [
+      {
+        "args": {},
+        "text": "A policy on this Mac blocks the microphone."
+      }
+    ],
+    "onboarding-model-desc": [
+      {
+        "args": {},
+        "text": "Trama transcribes with Parakeet, on this Mac and even offline. The model is downloaded once, and the download goes on in the background while you continue."
+      }
+    ],
+    "onboarding-open-settings": [
+      {
+        "args": {},
+        "text": "Open System Settings"
+      }
+    ],
+    "onboarding-perm-asking": [
+      {
+        "args": {},
+        "text": "Waiting for macOS…"
+      }
+    ],
+    "onboarding-permissions-desc": [
+      {
+        "args": {},
+        "text": "macOS asks once for each permission. Trama listens only while you record a meeting."
+      }
+    ],
+    "onboarding-provider-desc": [
+      {
+        "args": {},
+        "text": "Transcription stays on this Mac. Summaries and titles come from a language model: a local one, such as Ollama or LM Studio, or a cloud provider with your key, kept in the Keychain."
+      }
+    ],
+    "onboarding-ready-desc": [
+      {
+        "args": {
+          "shortcut": "⟦shortcut⟧"
+        },
+        "text": "Record the first meeting with ⟦shortcut⟧, with the button at the top of the sidebar or from the menu bar."
+      },
+      {
+        "args": {
+          "shortcut": 0
+        },
+        "text": "Record the first meeting with 0, with the button at the top of the sidebar or from the menu bar."
+      },
+      {
+        "args": {
+          "shortcut": 1
+        },
+        "text": "Record the first meeting with 1, with the button at the top of the sidebar or from the menu bar."
+      },
+      {
+        "args": {
+          "shortcut": 2
+        },
+        "text": "Record the first meeting with 2, with the button at the top of the sidebar or from the menu bar."
+      }
+    ],
+    "onboarding-ready-import": [
+      {
+        "args": {
+          "shortcut": "⟦shortcut⟧"
+        },
+        "text": "Already have notes in Markdown? Drop the files on the window, or use File › Import Notes… (⟦shortcut⟧)."
+      },
+      {
+        "args": {
+          "shortcut": 0
+        },
+        "text": "Already have notes in Markdown? Drop the files on the window, or use File › Import Notes… (0)."
+      },
+      {
+        "args": {
+          "shortcut": 1
+        },
+        "text": "Already have notes in Markdown? Drop the files on the window, or use File › Import Notes… (1)."
+      },
+      {
+        "args": {
+          "shortcut": 2
+        },
+        "text": "Already have notes in Markdown? Drop the files on the window, or use File › Import Notes… (2)."
+      }
+    ],
+    "onboarding-step-everyday": [
+      {
+        "args": {},
+        "text": "Menu bar"
+      }
+    ],
+    "onboarding-system-desc": [
+      {
+        "args": {},
+        "text": "The other participants, from the call app, on the “others” track."
+      }
+    ],
+    "onboarding-system-not-heard": [
+      {
+        "args": {},
+        "text": "Trama couldn't hear the system audio yet. If macOS asked, allow Trama and check again; otherwise turn it on in System Settings › Privacy & Security › Screen & System Audio Recording."
+      }
+    ],
+    "onboarding-welcome-desc": [
+      {
+        "args": {},
+        "text": "Trama records your meetings, transcribes them on this Mac and keeps them next to your notes. A few steps get it ready for the first meeting; any of them can wait."
+      }
+    ],
+    "onboarding-welcome-local": [
+      {
+        "args": {},
+        "text": "Transcribed on this Mac"
+      }
+    ],
+    "onboarding-you-note": [
+      {
+        "args": {},
+        "text": "It stays on this Mac, in your library. You can change it in Settings › Profile."
+      }
+    ],
+    "provider-error-keychain": [
+      {
+        "args": {},
+        "text": "Trama couldn't access the API key in the Keychain."
+      }
+    ],
+    "record-error-microphone-denied": [
+      {
+        "args": {},
+        "text": "Trama cannot use the microphone: allow it in System Settings → Privacy & Security → Microphone."
+      }
+    ],
+    "record-error-microphone-restricted": [
+      {
+        "args": {},
+        "text": "The microphone is blocked by a policy on this Mac."
+      }
+    ],
+    "record-error-system-audio-denied": [
+      {
+        "args": {},
+        "text": "Trama cannot record the others' audio: allow System Audio Recording in System Settings → Privacy & Security."
+      }
+    ],
+    "record-error-system-audio-unavailable": [
+      {
+        "args": {},
+        "text": "Cannot record the Mac's audio: no audio output available."
+      }
+    ],
+    "record-notice-frames-dropped": [
+      {
+        "args": {},
+        "text": "The Mac is under load: a few moments of audio may be missing."
+      }
+    ],
+    "record-notice-system-audio-silent": [
+      {
+        "args": {},
+        "text": "No audio from the others: check the System Audio Recording permission in System Settings."
+      }
+    ],
+    "settings-agents-read-desc": [
+      {
+        "args": {},
+        "text": "Off until you turn it on. Trama answers only agents on this Mac, through a private connection that never goes on the network, and only while it is open."
+      }
+    ],
+    "settings-delete-confirm": [
+      {
+        "args": {},
+        "text": "Move to Trash"
+      }
+    ],
+    "settings-delete-confirm-body": [
+      {
+        "args": {},
+        "text": "The library folder goes to the Trash and an empty library takes its place. Until the Trash is emptied, it can be put back from the Finder."
+      }
+    ],
+    "settings-deleted-notice": [
+      {
+        "args": {},
+        "text": "The old library is in the Trash. This one is new."
+      }
+    ],
+    "settings-error-config-write": [
+      {
+        "args": {},
+        "text": "Trama couldn't save the settings on this Mac."
+      }
+    ],
+    "settings-error-library-is-link": [
+      {
+        "args": {},
+        "text": "The library folder is a link to another folder: only the link would go to the Trash, and the library would stay where it is. Choose the real folder with Change…, then try again."
+      }
+    ],
+    "settings-error-library-not-recreated": [
+      {
+        "args": {},
+        "text": "The library is in the Trash, but a new one couldn't be created. Quit Trama; to keep the old library, put it back from the Trash before opening Trama again."
+      }
+    ],
+    "settings-error-library-other-files": [
+      {
+        "args": {},
+        "text": "The library folder also holds other files, which would go to the Trash with it. Move them out, then try again."
+      }
+    ],
+    "settings-error-login-item-failed": [
+      {
+        "args": {},
+        "text": "Couldn't change opening at login. Try again, or check System Settings › General › Login Items."
+      }
+    ],
+    "settings-error-shortcut-reserved": [
+      {
+        "args": {
+          "keyAlt": "⟦keyAlt⟧",
+          "keyControl": "⟦keyControl⟧"
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with ⟦keyAlt⟧ or ⟦keyControl⟧."
+      },
+      {
+        "args": {
+          "keyAlt": "⟦keyAlt⟧",
+          "keyControl": 0
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with ⟦keyAlt⟧ or 0."
+      },
+      {
+        "args": {
+          "keyAlt": "⟦keyAlt⟧",
+          "keyControl": 1
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with ⟦keyAlt⟧ or 1."
+      },
+      {
+        "args": {
+          "keyAlt": "⟦keyAlt⟧",
+          "keyControl": 2
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with ⟦keyAlt⟧ or 2."
+      },
+      {
+        "args": {
+          "keyAlt": 0,
+          "keyControl": "⟦keyControl⟧"
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 0 or ⟦keyControl⟧."
+      },
+      {
+        "args": {
+          "keyAlt": 0,
+          "keyControl": 0
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 0 or 0."
+      },
+      {
+        "args": {
+          "keyAlt": 0,
+          "keyControl": 1
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 0 or 1."
+      },
+      {
+        "args": {
+          "keyAlt": 0,
+          "keyControl": 2
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 0 or 2."
+      },
+      {
+        "args": {
+          "keyAlt": 1,
+          "keyControl": "⟦keyControl⟧"
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 1 or ⟦keyControl⟧."
+      },
+      {
+        "args": {
+          "keyAlt": 1,
+          "keyControl": 0
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 1 or 0."
+      },
+      {
+        "args": {
+          "keyAlt": 1,
+          "keyControl": 1
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 1 or 1."
+      },
+      {
+        "args": {
+          "keyAlt": 1,
+          "keyControl": 2
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 1 or 2."
+      },
+      {
+        "args": {
+          "keyAlt": 2,
+          "keyControl": "⟦keyControl⟧"
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 2 or ⟦keyControl⟧."
+      },
+      {
+        "args": {
+          "keyAlt": 2,
+          "keyControl": 0
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 2 or 0."
+      },
+      {
+        "args": {
+          "keyAlt": 2,
+          "keyControl": 1
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 2 or 1."
+      },
+      {
+        "args": {
+          "keyAlt": 2,
+          "keyControl": 2
+        },
+        "text": "macOS or Trama already uses this shortcut. Choose another, for example with 2 or 2."
+      }
+    ],
+    "settings-error-trash-failed": [
+      {
+        "args": {},
+        "text": "The library couldn't be moved to the Trash. Nothing was deleted."
+      }
+    ],
+    "settings-error-trash-failed-closed": [
+      {
+        "args": {},
+        "text": "The library couldn't be moved to the Trash, and nothing was deleted, but it couldn't be opened again. Quit Trama and open it again."
+      }
+    ],
+    "settings-error-url-insecure": [
+      {
+        "args": {},
+        "text": "Plain http:// works only for servers on this Mac or the local network. Use https://."
+      }
+    ],
+    "settings-group-leaves": [
+      {
+        "args": {},
+        "text": "What leaves the Mac"
+      }
+    ],
+    "settings-key-stored": [
+      {
+        "args": {},
+        "text": "Key in the Keychain"
+      }
+    ],
+    "settings-language-system": [
+      {
+        "args": {},
+        "text": "Same as macOS"
+      }
+    ],
+    "settings-leaves-audio-desc": [
+      {
+        "args": {},
+        "text": "Never. It stays on the Mac and is transcribed here."
+      }
+    ],
+    "settings-leaves-index-desc": [
+      {
+        "args": {},
+        "text": "Always on the Mac."
+      }
+    ],
+    "settings-library-desc": [
+      {
+        "args": {},
+        "text": "Your meetings, notes and their audio, in one folder on this Mac."
+      }
+    ],
+    "settings-library-reveal": [
+      {
+        "args": {},
+        "text": "Show in Finder"
+      }
+    ],
+    "settings-logs-desc": [
+      {
+        "args": {},
+        "text": "What Trama did and what went wrong, as ids, counts and codes: never what your meetings and notes say. One file a day, kept for seven days on this Mac."
+      }
+    ],
+    "settings-model-desc": [
+      {
+        "args": {},
+        "text": "Meetings are transcribed on this Mac: the audio never leaves it. The model is downloaded once."
+      }
+    ],
+    "settings-model-fact-local": [
+      {
+        "args": {},
+        "text": "On the Mac"
+      }
+    ],
+    "settings-open-at-login-desc": [
+      {
+        "args": {},
+        "text": "Trama starts in the menu bar, without opening the window, so the shortcut and the menu bar item are ready."
+      }
+    ],
+    "settings-provider-key-desc": [
+      {
+        "args": {},
+        "text": "Saved in the macOS Keychain."
+      }
+    ],
+    "settings-provider-key-replace": [
+      {
+        "args": {},
+        "text": "A key is saved in the Keychain. Type a new one only to replace it. A new address on another server needs a new key."
+      }
+    ],
+    "settings-provider-remove-body": [
+      {
+        "args": {},
+        "text": "Its API key is deleted from the Keychain, and tasks that use one of its models are left without a model. What models cost so far stays in this month's spend."
+      }
+    ],
+    "settings-provider-url-desc": [
+      {
+        "args": {},
+        "text": "The base URL of the API, for example https://api.example.com/v1. Plain http:// works only for servers on this Mac or the local network."
+      }
+    ],
+    "settings-providers-desc": [
+      {
+        "args": {},
+        "text": "Any OpenAI-compatible service, company gateway or local server. API keys are kept in the macOS Keychain and never shown again."
+      }
+    ],
+    "settings-reduce-motion-system": [
+      {
+        "args": {},
+        "text": "On because Reduce motion is on in macOS (System Settings › Accessibility › Display)."
+      }
+    ],
+    "settings-reduce-transparency-system": [
+      {
+        "args": {},
+        "text": "On because Reduce transparency is on in macOS (System Settings › Accessibility › Display)."
+      }
+    ],
+    "settings-start-over-fresh-desc": [
+      {
+        "args": {},
+        "text": "Moves the library to the Trash and starts an empty one. The settings, the provider keys and the transcription model stay."
+      }
+    ]
+  },
+  "it": {
+    "onboarding-everyday-desc": [
+      {
+        "args": {},
+        "text": "Avvia un meeting, scrivi una nota e segui l'elaborazione dalla barra dei menu. Chiudendo la finestra Trama resta attivo lì; esci dal suo menu o con ⌘Q."
+      }
+    ],
+    "onboarding-everyday-title": [
+      {
+        "args": {},
+        "text": "Sempre a portata di mano, nella barra dei menu"
+      }
+    ],
+    "onboarding-mic-denied": [
+      {
+        "args": {},
+        "text": "L'accesso al microfono è disattivato. Attiva Trama in Impostazioni di Sistema › Privacy e sicurezza › Microfono, poi verifica di nuovo."
+      }
+    ],
+    "onboarding-mic-restricted": [
+      {
+        "args": {},
+        "text": "Una regola di questo Mac blocca il microfono."
+      }
+    ],
+    "onboarding-model-desc": [
+      {
+        "args": {},
+        "text": "Trama trascrive con Parakeet, su questo Mac e anche offline. Il modello si scarica una volta sola, e il download continua in background mentre prosegui."
+      }
+    ],
+    "onboarding-open-settings": [
+      {
+        "args": {},
+        "text": "Apri Impostazioni di Sistema"
+      }
+    ],
+    "onboarding-perm-asking": [
+      {
+        "args": {},
+        "text": "In attesa di macOS…"
+      }
+    ],
+    "onboarding-permissions-desc": [
+      {
+        "args": {},
+        "text": "macOS chiede una volta sola per ogni permesso. Trama ascolta solo mentre registri un meeting."
+      }
+    ],
+    "onboarding-provider-desc": [
+      {
+        "args": {},
+        "text": "La trascrizione resta su questo Mac. Riassunti e titoli li scrive un modello linguistico: uno locale, come Ollama o LM Studio, o un provider in cloud con la tua chiave, conservata nel Portachiavi."
+      }
+    ],
+    "onboarding-ready-desc": [
+      {
+        "args": {
+          "shortcut": "⟦shortcut⟧"
+        },
+        "text": "Registra il primo meeting con ⟦shortcut⟧, con il pulsante in cima alla barra laterale o dalla barra dei menu."
+      },
+      {
+        "args": {
+          "shortcut": 0
+        },
+        "text": "Registra il primo meeting con 0, con il pulsante in cima alla barra laterale o dalla barra dei menu."
+      },
+      {
+        "args": {
+          "shortcut": 1
+        },
+        "text": "Registra il primo meeting con 1, con il pulsante in cima alla barra laterale o dalla barra dei menu."
+      },
+      {
+        "args": {
+          "shortcut": 2
+        },
+        "text": "Registra il primo meeting con 2, con il pulsante in cima alla barra laterale o dalla barra dei menu."
+      }
+    ],
+    "onboarding-ready-import": [
+      {
+        "args": {
+          "shortcut": "⟦shortcut⟧"
+        },
+        "text": "Hai già delle note in Markdown? Trascina i file sulla finestra, oppure usa File › Importa note… (⟦shortcut⟧)."
+      },
+      {
+        "args": {
+          "shortcut": 0
+        },
+        "text": "Hai già delle note in Markdown? Trascina i file sulla finestra, oppure usa File › Importa note… (0)."
+      },
+      {
+        "args": {
+          "shortcut": 1
+        },
+        "text": "Hai già delle note in Markdown? Trascina i file sulla finestra, oppure usa File › Importa note… (1)."
+      },
+      {
+        "args": {
+          "shortcut": 2
+        },
+        "text": "Hai già delle note in Markdown? Trascina i file sulla finestra, oppure usa File › Importa note… (2)."
+      }
+    ],
+    "onboarding-step-everyday": [
+      {
+        "args": {},
+        "text": "Barra dei menu"
+      }
+    ],
+    "onboarding-system-desc": [
+      {
+        "args": {},
+        "text": "Gli altri partecipanti, dall'app della chiamata, sulla traccia “altri”."
+      }
+    ],
+    "onboarding-system-not-heard": [
+      {
+        "args": {},
+        "text": "Trama non sente ancora l'audio di sistema. Se macOS l'ha chiesto, consenti Trama e verifica di nuovo; altrimenti attivalo in Impostazioni di Sistema › Privacy e sicurezza › Registrazione schermo e audio di sistema."
+      }
+    ],
+    "onboarding-welcome-desc": [
+      {
+        "args": {},
+        "text": "Trama registra i tuoi meeting, li trascrive su questo Mac e li tiene accanto alle tue note. Pochi passi lo preparano per il primo meeting; ognuno può aspettare."
+      }
+    ],
+    "onboarding-welcome-local": [
+      {
+        "args": {},
+        "text": "Trascritto su questo Mac"
+      }
+    ],
+    "onboarding-you-note": [
+      {
+        "args": {},
+        "text": "Resta su questo Mac, nella tua libreria. Puoi cambiarlo in Impostazioni › Profilo."
+      }
+    ],
+    "provider-error-keychain": [
+      {
+        "args": {},
+        "text": "Trama non è riuscita ad accedere alla chiave API nel Portachiavi."
+      }
+    ],
+    "record-error-microphone-denied": [
+      {
+        "args": {},
+        "text": "Trama non può usare il microfono: consentilo in Impostazioni di sistema → Privacy e sicurezza → Microfono."
+      }
+    ],
+    "record-error-microphone-restricted": [
+      {
+        "args": {},
+        "text": "Il microfono è bloccato da un criterio di questo Mac."
+      }
+    ],
+    "record-error-system-audio-denied": [
+      {
+        "args": {},
+        "text": "Trama non può registrare l'audio degli altri: consenti «Registrazione audio di sistema» in Impostazioni di sistema → Privacy e sicurezza."
+      }
+    ],
+    "record-error-system-audio-unavailable": [
+      {
+        "args": {},
+        "text": "Non riesco a registrare l'audio del Mac: nessuna uscita audio disponibile."
+      }
+    ],
+    "record-notice-frames-dropped": [
+      {
+        "args": {},
+        "text": "Il Mac è sotto sforzo: qualche istante di audio potrebbe mancare."
+      }
+    ],
+    "record-notice-system-audio-silent": [
+      {
+        "args": {},
+        "text": "Nessun audio dagli altri: controlla il permesso «Registrazione audio di sistema» in Impostazioni di sistema."
+      }
+    ],
+    "settings-agents-read-desc": [
+      {
+        "args": {},
+        "text": "Spento finché non lo accendi. Trama risponde solo agli agenti su questo Mac, con una connessione privata che non passa mai dalla rete, e solo mentre è aperta."
+      }
+    ],
+    "settings-delete-confirm-body": [
+      {
+        "args": {},
+        "text": "La cartella della libreria va nel Cestino e al suo posto c'è una libreria vuota. Finché il Cestino non viene svuotato, si può ripristinare dal Finder."
+      }
+    ],
+    "settings-error-config-write": [
+      {
+        "args": {},
+        "text": "Trama non è riuscita a salvare le impostazioni su questo Mac."
+      }
+    ],
+    "settings-error-login-item-failed": [
+      {
+        "args": {},
+        "text": "Non è stato possibile cambiare l'apertura all'accesso. Riprova o controlla Impostazioni di Sistema › Generali › Elementi login."
+      }
+    ],
+    "settings-error-shortcut-reserved": [
+      {
+        "args": {
+          "keyAlt": "⟦keyAlt⟧",
+          "keyControl": "⟦keyControl⟧"
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con ⟦keyAlt⟧ o ⟦keyControl⟧."
+      },
+      {
+        "args": {
+          "keyAlt": "⟦keyAlt⟧",
+          "keyControl": 0
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con ⟦keyAlt⟧ o 0."
+      },
+      {
+        "args": {
+          "keyAlt": "⟦keyAlt⟧",
+          "keyControl": 1
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con ⟦keyAlt⟧ o 1."
+      },
+      {
+        "args": {
+          "keyAlt": "⟦keyAlt⟧",
+          "keyControl": 2
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con ⟦keyAlt⟧ o 2."
+      },
+      {
+        "args": {
+          "keyAlt": 0,
+          "keyControl": "⟦keyControl⟧"
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 0 o ⟦keyControl⟧."
+      },
+      {
+        "args": {
+          "keyAlt": 0,
+          "keyControl": 0
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 0 o 0."
+      },
+      {
+        "args": {
+          "keyAlt": 0,
+          "keyControl": 1
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 0 o 1."
+      },
+      {
+        "args": {
+          "keyAlt": 0,
+          "keyControl": 2
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 0 o 2."
+      },
+      {
+        "args": {
+          "keyAlt": 1,
+          "keyControl": "⟦keyControl⟧"
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 1 o ⟦keyControl⟧."
+      },
+      {
+        "args": {
+          "keyAlt": 1,
+          "keyControl": 0
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 1 o 0."
+      },
+      {
+        "args": {
+          "keyAlt": 1,
+          "keyControl": 1
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 1 o 1."
+      },
+      {
+        "args": {
+          "keyAlt": 1,
+          "keyControl": 2
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 1 o 2."
+      },
+      {
+        "args": {
+          "keyAlt": 2,
+          "keyControl": "⟦keyControl⟧"
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 2 o ⟦keyControl⟧."
+      },
+      {
+        "args": {
+          "keyAlt": 2,
+          "keyControl": 0
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 2 o 0."
+      },
+      {
+        "args": {
+          "keyAlt": 2,
+          "keyControl": 1
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 2 o 1."
+      },
+      {
+        "args": {
+          "keyAlt": 2,
+          "keyControl": 2
+        },
+        "text": "macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con 2 o 2."
+      }
+    ],
+    "settings-error-url-insecure": [
+      {
+        "args": {},
+        "text": "Il semplice http:// funziona solo per server su questo Mac o sulla rete locale. Usa https://."
+      }
+    ],
+    "settings-group-leaves": [
+      {
+        "args": {},
+        "text": "Cosa esce dal Mac"
+      }
+    ],
+    "settings-key-stored": [
+      {
+        "args": {},
+        "text": "Chiave nel Portachiavi"
+      }
+    ],
+    "settings-language-system": [
+      {
+        "args": {},
+        "text": "Come macOS"
+      }
+    ],
+    "settings-leaves-audio-desc": [
+      {
+        "args": {},
+        "text": "Mai. Resta sul Mac e viene trascritto qui."
+      }
+    ],
+    "settings-leaves-index-desc": [
+      {
+        "args": {},
+        "text": "Sempre sul Mac."
+      }
+    ],
+    "settings-library-desc": [
+      {
+        "args": {},
+        "text": "Le tue riunioni, le note e il loro audio, in una cartella su questo Mac."
+      }
+    ],
+    "settings-library-reveal": [
+      {
+        "args": {},
+        "text": "Mostra nel Finder"
+      }
+    ],
+    "settings-logs-desc": [
+      {
+        "args": {},
+        "text": "Cosa ha fatto Trama e cosa non ha funzionato, con id, conteggi e codici: mai quello che dicono riunioni e note. Un file al giorno, tenuto per sette giorni su questo Mac."
+      }
+    ],
+    "settings-model-desc": [
+      {
+        "args": {},
+        "text": "Le riunioni vengono trascritte su questo Mac: l'audio non lo lascia mai. Il modello si scarica una volta sola."
+      }
+    ],
+    "settings-model-fact-local": [
+      {
+        "args": {},
+        "text": "Sul Mac"
+      }
+    ],
+    "settings-open-at-login-desc": [
+      {
+        "args": {},
+        "text": "Trama si avvia nella barra dei menu, senza aprire la finestra, così la scorciatoia e il menu sono pronti."
+      }
+    ],
+    "settings-provider-key-desc": [
+      {
+        "args": {},
+        "text": "Salvata nel Portachiavi di macOS."
+      }
+    ],
+    "settings-provider-key-replace": [
+      {
+        "args": {},
+        "text": "Una chiave è salvata nel Portachiavi. Scrivine una nuova solo per sostituirla. Un nuovo indirizzo su un altro server richiede una nuova chiave."
+      }
+    ],
+    "settings-provider-remove-body": [
+      {
+        "args": {},
+        "text": "La sua chiave API viene cancellata dal Portachiavi e le attività che usano uno dei suoi modelli restano senza modello. Quanto hanno speso finora i modelli resta nella spesa del mese."
+      }
+    ],
+    "settings-provider-url-desc": [
+      {
+        "args": {},
+        "text": "L'URL di base dell'API, per esempio https://api.example.com/v1. Il semplice http:// funziona solo per server su questo Mac o sulla rete locale."
+      }
+    ],
+    "settings-providers-desc": [
+      {
+        "args": {},
+        "text": "Qualsiasi servizio compatibile con OpenAI, gateway aziendale o server locale. Le chiavi API restano nel Portachiavi di macOS e non vengono più mostrate."
+      }
+    ],
+    "settings-reduce-motion-system": [
+      {
+        "args": {},
+        "text": "Attivo perché Riduci movimento è attivo in macOS (Impostazioni di Sistema › Accessibilità › Schermo)."
+      }
+    ],
+    "settings-reduce-transparency-system": [
+      {
+        "args": {},
+        "text": "Attiva perché Riduci trasparenza è attivo in macOS (Impostazioni di Sistema › Accessibilità › Schermo)."
+      }
+    ]
+  }
+}

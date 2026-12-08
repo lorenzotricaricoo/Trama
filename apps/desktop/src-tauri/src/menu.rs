@@ -6,13 +6,19 @@
 //! [`MENU_COMMAND_EVENT`] to the main window, whose action dispatcher runs the same action
 //! as the shortcut (see `src/shell/actions.ts`). The frontend reports back what can run and
 //! what the labels depend on with [`set_menu_state`], and the items follow.
+//!
+//! **Windows has no menu.** A menu set on a window there is a menu bar under the title bar,
+//! which this app does not want, and its items (Services, Hide, Hide Others, Show All) are
+//! the Mac's. Every shortcut of the menu is handled by the webview as well (see
+//! [`has_window_menu`]), the tray menu has Quit, and the clipboard and undo keys work in the
+//! webview itself, so nothing is lost.
 
 use std::sync::{Mutex, PoisonError};
 
 use serde::Deserialize;
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
-use trama_core::i18n::Localizer;
+use trama_core::i18n::{Localizer, current_platform};
 
 use crate::command::{CommandError, CommandResult, INTERNAL};
 use crate::quit;
@@ -197,9 +203,23 @@ impl<R: Runtime> Default for ShellMenu<R> {
     }
 }
 
+/// Whether a window of `platform` (`macos`, `windows`, `linux`, as in [`current_platform`])
+/// carries the menu. Not on Windows: the menu would be a bar under the title bar with the
+/// Mac's items, and everything it offers is also a shortcut of the webview
+/// (`src/shell/shortcuts.ts`), an item of the tray menu or a key the webview handles itself.
+/// The one accelerator that is lost is Ctrl+Q, which is not a Windows convention: Quit is in
+/// the tray menu, and Alt+F4 closes the window to the tray.
+pub fn has_window_menu(platform: &str) -> bool {
+    platform != "windows"
+}
+
 /// Builds the menu bar in the language of `l10n` and sets it, keeping the current state of
-/// the shell commands. Called at start and when the interface language changes.
+/// the shell commands. Called at start and when the interface language changes. Does nothing
+/// where the windows have no menu ([`has_window_menu`]).
 pub fn install<R: Runtime>(app: &AppHandle<R>, l10n: &Localizer) -> tauri::Result<()> {
+    if !has_window_menu(current_platform()) {
+        return Ok(());
+    }
     let shell = app.state::<ShellMenu<R>>();
     let state = shell
         .state
@@ -422,6 +442,27 @@ mod tests {
                 "{} is not an action of the frontend",
                 command.id()
             );
+        }
+    }
+
+    #[test]
+    fn only_windows_goes_without_a_menu() {
+        assert!(has_window_menu("macos"));
+        assert!(has_window_menu("linux"));
+        assert!(!has_window_menu("windows"));
+    }
+
+    #[test]
+    fn without_the_menu_every_accelerator_is_a_shortcut_of_the_webview() {
+        let shortcuts = include_str!("../../src/shell/shortcuts.ts");
+        for command in ShellCommand::ALL {
+            if command.accelerator().is_some() {
+                assert!(
+                    shortcuts.contains(&format!("  {}: shortcut(", command.id())),
+                    "{} has an accelerator but no shortcut in the webview",
+                    command.id()
+                );
+            }
         }
     }
 

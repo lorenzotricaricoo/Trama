@@ -16,7 +16,7 @@ doubts-new-title = { $count ->
 doubts-new-body-source = From “{ $title }”. Answer in Doubts.
 doubts-new-body = Answer in Doubts, one card at a time.
 
-## Menu bar item. Record, New Note, Settings and Quit use the labels of menu.ftl.
+## Menu bar item (the notification area icon on Windows). Record, New Note, Settings and Quit use the labels of menu.ftl.
 
 tray-tooltip = { -brand }
 tray-tooltip-recording = { -brand } — Recording

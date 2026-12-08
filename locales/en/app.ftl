@@ -2,6 +2,11 @@
 
 -brand = Trama
 
+# A message that names something of one system (the Mac, the Trash, the Keychain) selects
+# on `$platform`: `macos`, `windows` or `linux`. The default branch, `*[other]`, is the
+# Mac's text, so the Mac reads as it always did; `[windows]` is the Windows wording. The
+# whole message is branched, not pieces of it.
+
 ## Sidebar
 
 sidebar-label = Sidebar
@@ -48,9 +53,15 @@ record-expand = Expand
 record-stop = Stop
 record-stopping = Stopping…
 record-notice-microphone-silent = No sound from the microphone: check that it is on and not muted.
-record-notice-system-audio-silent = No audio from the others: check the System Audio Recording permission in System Settings.
+record-notice-system-audio-silent = { $platform ->
+    [windows] No audio from the others: check that the call plays on the default sound output in Settings › System › Sound.
+   *[other] No audio from the others: check the System Audio Recording permission in System Settings.
+}
 record-notice-interrupted = Audio device lost: reconnecting, the recording goes on.
-record-notice-frames-dropped = The Mac is under load: a few moments of audio may be missing.
+record-notice-frames-dropped = { $platform ->
+    [windows] The computer is under load: a few moments of audio may be missing.
+   *[other] The Mac is under load: a few moments of audio may be missing.
+}
 record-notice-write-failed = Cannot write the audio: the disk may be full.
 record-notice-track-size-limit = The recording reached the longest length of a track.
 # The panel after the recording stopped by itself. $clock is the time recorded, as 12:34.
@@ -64,13 +75,25 @@ record-close = Close
 
 ## Recording errors
 
-record-error-microphone-denied = { -brand } cannot use the microphone: allow it in System Settings → Privacy & Security → Microphone.
-record-error-microphone-restricted = The microphone is blocked by a policy on this Mac.
+record-error-microphone-denied = { $platform ->
+    [windows] { -brand } cannot use the microphone: turn on “Let desktop apps access your microphone” in Settings › Privacy & security › Microphone.
+   *[other] { -brand } cannot use the microphone: allow it in System Settings → Privacy & Security → Microphone.
+}
+record-error-microphone-restricted = { $platform ->
+    [windows] The microphone is blocked by a policy on this computer.
+   *[other] The microphone is blocked by a policy on this Mac.
+}
 record-error-no-input-device = No microphone connected.
 record-error-device-open-failed = Cannot open the audio device. Reconnect it and try again.
 record-error-open-settings = Open Settings
-record-error-system-audio-denied = { -brand } cannot record the others' audio: allow System Audio Recording in System Settings → Privacy & Security.
-record-error-system-audio-unavailable = Cannot record the Mac's audio: no audio output available.
+record-error-system-audio-denied = { $platform ->
+    [windows] { -brand } cannot record the others' audio: the sound output could not be opened.
+   *[other] { -brand } cannot record the others' audio: allow System Audio Recording in System Settings → Privacy & Security.
+}
+record-error-system-audio-unavailable = { $platform ->
+    [windows] Cannot record the computer's audio: no audio output available.
+   *[other] Cannot record the Mac's audio: no audio output available.
+}
 record-error-write-failed = Cannot write the audio: the disk may be full.
 record-error-track-size-limit = The recording went past the longest length of a track.
 record-error-storage-failed = Cannot save the meeting in the library.

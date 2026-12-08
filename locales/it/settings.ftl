@@ -20,10 +20,16 @@ settings-edit = Modifica
 
 settings-interface-language = Lingua dell'interfaccia
 settings-interface-language-desc = La lingua di menu, pulsanti e messaggi.
-settings-language-system = Come macOS
+settings-language-system = { $platform ->
+    [windows] Come Windows
+   *[other] Come macOS
+}
 settings-group-startup = Avvio
 settings-open-at-login = Apri all'accesso
-settings-open-at-login-desc = Trama si avvia nella barra dei menu, senza aprire la finestra, così la scorciatoia e il menu sono pronti.
+settings-open-at-login-desc = { $platform ->
+    [windows] Trama si avvia nell'area di notifica, senza aprire la finestra, così la scorciatoia e l'icona sono pronte.
+   *[other] Trama si avvia nella barra dei menu, senza aprire la finestra, così la scorciatoia e il menu sono pronti.
+}
 settings-group-notifications = Notifiche
 settings-notify-doubts = Avvisami dei nuovi dubbi
 settings-notify-doubts-desc = Una notifica quando il curatore chiede qualcosa di cui non è sicuro, mentre Trama è in secondo piano.
@@ -38,7 +44,10 @@ settings-accent-desc = Il colore di pulsanti, selezioni e indicatori. Il rosso r
 settings-accent-preview = Anteprima
 settings-reduce-transparency = Riduci trasparenza
 settings-reduce-transparency-desc = Rende la finestra opaca, così la scrivania non si vede più attraverso.
-settings-reduce-transparency-system = Attiva perché Riduci trasparenza è attivo in macOS (Impostazioni di Sistema › Accessibilità › Schermo).
+settings-reduce-transparency-system = { $platform ->
+    [windows] Attiva perché Effetti di trasparenza è disattivato in Windows (Impostazioni › Accessibilità › Effetti visivi).
+   *[other] Attiva perché Riduci trasparenza è attivo in macOS (Impostazioni di Sistema › Accessibilità › Schermo).
+}
 settings-accent-lime = Lime
 settings-accent-blue = Blu
 settings-accent-purple = Viola
@@ -51,12 +60,18 @@ settings-accent-graphite = Grafite
 settings-group-accessibility = Accessibilità
 settings-reduce-motion = Riduci movimento
 settings-reduce-motion-desc = Toglie animazioni e transizioni dell'interfaccia.
-settings-reduce-motion-system = Attivo perché Riduci movimento è attivo in macOS (Impostazioni di Sistema › Accessibilità › Schermo).
+settings-reduce-motion-system = { $platform ->
+    [windows] Attivo perché Effetti animazione è disattivato in Windows (Impostazioni › Accessibilità › Effetti visivi).
+   *[other] Attivo perché Riduci movimento è attivo in macOS (Impostazioni di Sistema › Accessibilità › Schermo).
+}
 
 ## Provider e modelli
 
 settings-group-providers = Provider
-settings-providers-desc = Qualsiasi servizio compatibile con OpenAI, gateway aziendale o server locale. Le chiavi API restano nel Portachiavi di macOS e non vengono più mostrate.
+settings-providers-desc = { $platform ->
+    [windows] Qualsiasi servizio compatibile con OpenAI, gateway aziendale o server locale. Le chiavi API restano in Gestione credenziali di Windows e non vengono più mostrate.
+   *[other] Qualsiasi servizio compatibile con OpenAI, gateway aziendale o server locale. Le chiavi API restano nel Portachiavi di macOS e non vengono più mostrate.
+}
 settings-providers-empty = Nessun provider. Aggiungine uno per generare i riassunti.
 settings-providers-failed = Non riesco a leggere i provider e i modelli scelti per ogni attività.
 settings-profile-failed = Non riesco a leggere il tuo profilo.
@@ -75,19 +90,34 @@ settings-provider-test-ok = Connesso: { $count ->
 settings-provider-edit = Modifica { $name }
 settings-provider-remove = Rimuovi { $name }
 settings-provider-remove-title = Rimuovere { $name }?
-settings-provider-remove-body = La sua chiave API viene cancellata dal Portachiavi e le attività che usano uno dei suoi modelli restano senza modello. Quanto hanno speso finora i modelli resta nella spesa del mese.
+settings-provider-remove-body = { $platform ->
+    [windows] La sua chiave API viene cancellata da Gestione credenziali e le attività che usano uno dei suoi modelli restano senza modello. Quanto hanno speso finora i modelli resta nella spesa del mese.
+   *[other] La sua chiave API viene cancellata dal Portachiavi e le attività che usano uno dei suoi modelli restano senza modello. Quanto hanno speso finora i modelli resta nella spesa del mese.
+}
 settings-provider-remove-confirm = Rimuovi provider
 settings-provider-dialog-add = Aggiungi un provider
 settings-provider-dialog-edit = Modifica { $name }
 settings-provider-name = Nome
 settings-provider-url = Indirizzo
-settings-provider-url-desc = L'URL di base dell'API, per esempio https://api.example.com/v1. Il semplice http:// funziona solo per server su questo Mac o sulla rete locale.
+settings-provider-url-desc = { $platform ->
+    [windows] L'URL di base dell'API, per esempio https://api.example.com/v1. Il semplice http:// funziona solo per server su questo computer o sulla rete locale.
+   *[other] L'URL di base dell'API, per esempio https://api.example.com/v1. Il semplice http:// funziona solo per server su questo Mac o sulla rete locale.
+}
 settings-provider-needs-key = Questo provider richiede una chiave API
 settings-provider-key = Chiave API
-settings-provider-key-desc = Salvata nel Portachiavi di macOS.
-settings-provider-key-replace = Una chiave è salvata nel Portachiavi. Scrivine una nuova solo per sostituirla. Un nuovo indirizzo su un altro server richiede una nuova chiave.
+settings-provider-key-desc = { $platform ->
+    [windows] Salvata in Gestione credenziali di Windows.
+   *[other] Salvata nel Portachiavi di macOS.
+}
+settings-provider-key-replace = { $platform ->
+    [windows] Una chiave è salvata in Gestione credenziali. Scrivine una nuova solo per sostituirla. Un nuovo indirizzo su un altro server richiede una nuova chiave.
+   *[other] Una chiave è salvata nel Portachiavi. Scrivine una nuova solo per sostituirla. Un nuovo indirizzo su un altro server richiede una nuova chiave.
+}
 settings-key-none = Nessuna chiave richiesta
-settings-key-stored = Chiave nel Portachiavi
+settings-key-stored = { $platform ->
+    [windows] Chiave in Gestione credenziali
+   *[other] Chiave nel Portachiavi
+}
 settings-key-missing = Chiave mancante
 settings-provider-connected = Connesso · { $count ->
     [one] { $count } modello
@@ -250,12 +280,18 @@ settings-budget-price-missing = { $count ->
 ## Trascrizione
 
 settings-group-transcription = Modello di trascrizione
-settings-model-desc = Le riunioni vengono trascritte su questo Mac: l'audio non lo lascia mai. Il modello si scarica una volta sola.
+settings-model-desc = { $platform ->
+    [windows] Le riunioni vengono trascritte su questo computer: l'audio non lo lascia mai. Il modello si scarica una volta sola.
+   *[other] Le riunioni vengono trascritte su questo Mac: l'audio non lo lascia mai. Il modello si scarica una volta sola.
+}
 settings-model-name = Parakeet Ultra
 settings-model-spec = fp32 · { $size }
 settings-model-fact-languages = 25 lingue
 settings-model-fact-languages-desc = Europee, compreso l'italiano
-settings-model-fact-local = Sul Mac
+settings-model-fact-local = { $platform ->
+    [windows] Sul computer
+   *[other] Sul Mac
+}
 settings-model-fact-local-desc = L'audio non lascia mai il computer
 settings-model-fact-offline = Offline
 settings-model-fact-offline-desc = Trascrive anche senza connessione
@@ -326,19 +362,37 @@ settings-retention-confirm-later = { $count ->
 }
 settings-retention-confirm-undo = Trascrizioni e note restano. L'audio cancellato non si può recuperare: l'operazione non si può annullare.
 settings-retention-confirm = Cancella l'audio
-settings-group-leaves = Cosa esce dal Mac
+settings-group-leaves = { $platform ->
+    [windows] Cosa esce dal computer
+   *[other] Cosa esce dal Mac
+}
 settings-leaves-desc = Trama manda fuori solo il testo che serve a un compito, e solo al provider che hai scelto.
 settings-leaves-audio = Audio
-settings-leaves-audio-desc = Mai. Resta sul Mac e viene trascritto qui.
+settings-leaves-audio-desc = { $platform ->
+    [windows] Mai. Resta sul computer e viene trascritto qui.
+   *[other] Mai. Resta sul Mac e viene trascritto qui.
+}
 settings-leaves-sources = Testo delle fonti
 settings-leaves-sources-desc = Solo i passaggi che servono a una risposta, al provider scelto.
 settings-leaves-index = Dati e indici
-settings-leaves-index-desc = Sempre sul Mac.
+settings-leaves-index-desc = { $platform ->
+    [windows] Sempre sul computer.
+   *[other] Sempre sul Mac.
+}
 settings-group-library = Libreria
-settings-library-desc = Le tue riunioni, le note e il loro audio, in una cartella su questo Mac.
+settings-library-desc = { $platform ->
+    [windows] Le tue riunioni, le note e il loro audio, in una cartella su questo computer.
+   *[other] Le tue riunioni, le note e il loro audio, in una cartella su questo Mac.
+}
 settings-group-logs = Log di diagnostica
-settings-logs-desc = Cosa ha fatto Trama e cosa non ha funzionato, con id, conteggi e codici: mai quello che dicono riunioni e note. Un file al giorno, tenuto per sette giorni su questo Mac.
-settings-library-reveal = Mostra nel Finder
+settings-logs-desc = { $platform ->
+    [windows] Cosa ha fatto Trama e cosa non ha funzionato, con id, conteggi e codici: mai quello che dicono riunioni e note. Un file al giorno, tenuto per sette giorni su questo computer.
+   *[other] Cosa ha fatto Trama e cosa non ha funzionato, con id, conteggi e codici: mai quello che dicono riunioni e note. Un file al giorno, tenuto per sette giorni su questo Mac.
+}
+settings-library-reveal = { $platform ->
+    [windows] Mostra in Esplora file
+   *[other] Mostra nel Finder
+}
 settings-library-change = Cambia…
 settings-library-default = Usa la posizione predefinita
 settings-library-restart = Al prossimo avvio Trama apre la libreria in { $path }. La libreria attuale non viene spostata.
@@ -407,7 +461,10 @@ settings-clear-confirm-reread = { $sources ->
 }
 settings-clear-confirm = Cancella e rileggi
 settings-delete-confirm-title = Eliminare la libreria?
-settings-delete-confirm-body = La cartella della libreria va nel Cestino e al suo posto c'è una libreria vuota. Finché il Cestino non viene svuotato, si può ripristinare dal Finder.
+settings-delete-confirm-body = { $platform ->
+    [windows] La cartella della libreria va nel Cestino e al suo posto c'è una libreria vuota. Finché il Cestino non viene svuotato, si può ripristinare da lì.
+   *[other] La cartella della libreria va nel Cestino e al suo posto c'è una libreria vuota. Finché il Cestino non viene svuotato, si può ripristinare dal Finder.
+}
 settings-delete-confirm-goes = { $sources ->
     [one] 1 fonte
    *[other] { $sources } fonti
@@ -440,7 +497,10 @@ settings-deleted-notice = La vecchia libreria è nel Cestino. Questa è nuova.
 settings-group-agents = Agenti
 settings-agents-desc = Un client MCP come Claude Code o Claude Desktop può cercare nelle tue fonti e leggere il brief di un progetto mentre Trama è aperta. Legge soltanto: non modifica mai la libreria.
 settings-agents-read = Lascia leggere questa libreria agli agenti
-settings-agents-read-desc = Spento finché non lo accendi. Trama risponde solo agli agenti su questo Mac, con una connessione privata che non passa mai dalla rete, e solo mentre è aperta.
+settings-agents-read-desc = { $platform ->
+    [windows] Spento finché non lo accendi. Trama risponde solo agli agenti su questo computer, con una connessione privata che non passa mai dalla rete, e solo mentre è aperta.
+   *[other] Spento finché non lo accendi. Trama risponde solo agli agenti su questo Mac, con una connessione privata che non passa mai dalla rete, e solo mentre è aperta.
+}
 settings-group-agents-add = Aggiungi Trama a un client
 settings-agents-add-desc = Esegui questa riga nel Terminale per aggiungere Trama a Claude Code. Gli altri client MCP usano lo stesso percorso come comando da avviare.
 settings-agents-line = Riga che aggiunge Trama a Claude Code
@@ -457,17 +517,29 @@ settings-error-storage = Trama non è riuscita a leggere o salvare le impostazio
 settings-error-invalid-setting = Questo valore non può essere salvato.
 settings-error-model-check-running = Una prova di questo compito è già in corso.
 settings-error-audio-deletion-unconfirmed = Prima conferma che l'audio che hai già può essere cancellato.
-settings-error-config-write = Trama non è riuscita a salvare le impostazioni su questo Mac.
+settings-error-config-write = { $platform ->
+    [windows] Trama non è riuscita a salvare le impostazioni su questo computer.
+   *[other] Trama non è riuscita a salvare le impostazioni su questo Mac.
+}
 settings-error-name-required = Dai un nome al provider.
 settings-error-url-scheme = L'indirizzo deve iniziare con https:// (o http:// per un server locale).
 settings-error-url-invalid = Questo non è un indirizzo valido.
-settings-error-url-insecure = Il semplice http:// funziona solo per server su questo Mac o sulla rete locale. Usa https://.
+settings-error-url-insecure = { $platform ->
+    [windows] Il semplice http:// funziona solo per server su questo computer o sulla rete locale. Usa https://.
+   *[other] Il semplice http:// funziona solo per server su questo Mac o sulla rete locale. Usa https://.
+}
 settings-error-unsupported-language = Questa lingua non è disponibile.
 settings-error-unknown-appearance = Questo aspetto non è disponibile.
 settings-error-invalid-shortcut = Usa un tasto con almeno { $keySuper }, { $keyAlt } o { $keyControl }, per esempio { $keyExample }.
-settings-error-shortcut-reserved = macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con { $keyAlt } o { $keyControl }.
+settings-error-shortcut-reserved = { $platform ->
+    [windows] Windows o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con { $keyAlt } o { $keyControl }.
+   *[other] macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con { $keyAlt } o { $keyControl }.
+}
 settings-error-shortcut-taken = Trama non riesce ad ascoltare questa scorciatoia: forse la usa un'altra app. Scegline un'altra.
-settings-error-login-item-failed = Non è stato possibile cambiare l'apertura all'accesso. Riprova o controlla Impostazioni di Sistema › Generali › Elementi login.
+settings-error-login-item-failed = { $platform ->
+    [windows] Non è stato possibile cambiare l'apertura all'accesso. Riprova o controlla Impostazioni › App › Avvio.
+   *[other] Non è stato possibile cambiare l'apertura all'accesso. Riprova o controlla Impostazioni di Sistema › Generali › Elementi login.
+}
 settings-error-local-api-failed = Trama non è riuscita ad aprire la connessione che usano gli agenti, quindi l'impostazione resta spenta. Riprova; se continua a non riuscire, esci da Trama e riaprila.
 settings-error-library-not-absolute = Scegli una cartella su un disco.
 settings-error-library-not-a-folder = Questa non è una cartella.

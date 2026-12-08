@@ -9,6 +9,14 @@ fn native_theme_follows_the_chosen_theme() {
     assert_eq!(native_theme("system"), None);
 }
 
+#[test]
+fn on_windows_a_folder_opens_in_explorer_as_one_argument() {
+    let folder = Path::new(r"C:\Users\Ada Lovelace\Trama Library");
+    let command = explorer_command(folder);
+    assert_eq!(command.get_program(), "explorer.exe");
+    assert_eq!(command.get_args().collect::<Vec<_>>(), [folder.as_os_str()]);
+}
+
 fn settings(dir: &Path) -> Settings {
     Settings {
         path: dir.join("settings.json"),

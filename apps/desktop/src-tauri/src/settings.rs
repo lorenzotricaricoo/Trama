@@ -528,15 +528,15 @@ pub fn startup_notices(settings: State<'_, Settings>) -> Vec<StartupNotice> {
     settings.notices.clone()
 }
 
-/// Shows the open library in the Finder.
+/// Shows the open library in the Finder (the File Explorer on Windows).
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub fn reveal_library(settings: State<'_, Settings>) -> CommandResult<()> {
     show_folder(&settings.open_library)
 }
 
-/// Shows the folder of the diagnostic log in the Finder, creating it if nothing was
-/// logged yet (#195).
+/// Shows the folder of the diagnostic log in the Finder (the File Explorer on Windows),
+/// creating it if nothing was logged yet (#195).
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub fn reveal_logs() -> CommandResult<()> {
@@ -546,6 +546,16 @@ pub fn reveal_logs() -> CommandResult<()> {
         CommandError::new(INTERNAL)
     })?;
     show_folder(path)
+}
+
+/// The command that opens a folder in the File Explorer: `explorer.exe` with the folder as
+/// its only argument. Explorer reports failure (exit code 1) even when it opened the folder,
+/// so only a failure to start it counts.
+#[cfg(any(windows, test))]
+fn explorer_command(folder: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new("explorer.exe");
+    command.arg(folder);
+    command
 }
 
 fn show_folder(path: &Path) -> CommandResult<()> {
@@ -565,7 +575,18 @@ fn show_folder(path: &Path) -> CommandResult<()> {
                 CommandError::new(INTERNAL)
             })
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        explorer_command(path).spawn().map(drop).map_err(|err| {
+            trama_core::diagnostic!(
+                "WARN",
+                "cannot show a folder in the File Explorer: io:{:?}",
+                err.kind()
+            );
+            CommandError::new(INTERNAL)
+        })
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = path;
         Err(CommandError::new(INTERNAL))

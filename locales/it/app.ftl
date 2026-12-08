@@ -2,6 +2,11 @@
 
 -brand = Trama
 
+# Un messaggio che nomina qualcosa di un sistema (il Mac, il Cestino, il Portachiavi) sceglie
+# su `$platform`: `macos`, `windows` o `linux`. Il ramo predefinito, `*[other]`, è il testo del
+# Mac, quindi il Mac si legge come sempre; `[windows]` è la dicitura di Windows. Si ramifica
+# il messaggio intero, non pezzi.
+
 ## Barra laterale
 
 sidebar-label = Barra laterale
@@ -48,9 +53,15 @@ record-expand = Espandi
 record-stop = Stop
 record-stopping = Chiudo…
 record-notice-microphone-silent = Nessun suono dal microfono: controlla che sia acceso e non silenziato.
-record-notice-system-audio-silent = Nessun audio dagli altri: controlla il permesso «Registrazione audio di sistema» in Impostazioni di sistema.
+record-notice-system-audio-silent = { $platform ->
+    [windows] Nessun audio dagli altri: controlla che la chiamata usi l'uscita audio predefinita in Impostazioni › Sistema › Audio.
+   *[other] Nessun audio dagli altri: controlla il permesso «Registrazione audio di sistema» in Impostazioni di sistema.
+}
 record-notice-interrupted = Dispositivo audio perso: riprovo a collegarlo, la registrazione continua.
-record-notice-frames-dropped = Il Mac è sotto sforzo: qualche istante di audio potrebbe mancare.
+record-notice-frames-dropped = { $platform ->
+    [windows] Il computer è sotto sforzo: qualche istante di audio potrebbe mancare.
+   *[other] Il Mac è sotto sforzo: qualche istante di audio potrebbe mancare.
+}
 record-notice-write-failed = Non riesco a scrivere l'audio: il disco potrebbe essere pieno.
 record-notice-track-size-limit = La registrazione ha raggiunto la durata massima di una traccia.
 # Il pannello dopo che la registrazione si è fermata da sola. $clock è il tempo registrato, come 12:34.
@@ -64,13 +75,25 @@ record-close = Chiudi
 
 ## Errori della registrazione
 
-record-error-microphone-denied = { -brand } non può usare il microfono: consentilo in Impostazioni di sistema → Privacy e sicurezza → Microfono.
-record-error-microphone-restricted = Il microfono è bloccato da un criterio di questo Mac.
+record-error-microphone-denied = { $platform ->
+    [windows] { -brand } non può usare il microfono: attiva «Consenti alle app desktop di accedere al microfono» in Impostazioni › Privacy e sicurezza › Microfono.
+   *[other] { -brand } non può usare il microfono: consentilo in Impostazioni di sistema → Privacy e sicurezza → Microfono.
+}
+record-error-microphone-restricted = { $platform ->
+    [windows] Il microfono è bloccato da un criterio di questo computer.
+   *[other] Il microfono è bloccato da un criterio di questo Mac.
+}
 record-error-no-input-device = Nessun microfono collegato.
 record-error-device-open-failed = Non riesco ad aprire il dispositivo audio. Ricollegalo e riprova.
 record-error-open-settings = Apri Impostazioni
-record-error-system-audio-denied = { -brand } non può registrare l'audio degli altri: consenti «Registrazione audio di sistema» in Impostazioni di sistema → Privacy e sicurezza.
-record-error-system-audio-unavailable = Non riesco a registrare l'audio del Mac: nessuna uscita audio disponibile.
+record-error-system-audio-denied = { $platform ->
+    [windows] { -brand } non può registrare l'audio degli altri: non è stato possibile aprire l'uscita audio.
+   *[other] { -brand } non può registrare l'audio degli altri: consenti «Registrazione audio di sistema» in Impostazioni di sistema → Privacy e sicurezza.
+}
+record-error-system-audio-unavailable = { $platform ->
+    [windows] Non riesco a registrare l'audio del computer: nessuna uscita audio disponibile.
+   *[other] Non riesco a registrare l'audio del Mac: nessuna uscita audio disponibile.
+}
 record-error-write-failed = Non riesco a scrivere l'audio: il disco potrebbe essere pieno.
 record-error-track-size-limit = La registrazione ha superato la durata massima di una traccia.
 record-error-storage-failed = Non riesco a salvare il meeting nella libreria.

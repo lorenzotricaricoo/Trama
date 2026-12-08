@@ -295,6 +295,22 @@ fn is_openable_link(url: &str) -> bool {
     has_scheme && !url.chars().any(char::is_control)
 }
 
+/// The command that hands a link to the default browser or mail app on Windows: Explorer,
+/// with the link as its only argument. Never a shell, so the link is not parsed for commands;
+/// and only a link that passed [`is_openable_link`] reaches it, so Explorer is not asked to
+/// open a file or a program. A link with a quote or a space is not one (they are written
+/// `%22` and `%20`), and a quote could end the argument for Explorer, which reads its own
+/// command line: such a link is refused rather than quoted.
+#[cfg(any(windows, test))]
+fn link_command(url: &str) -> Option<std::process::Command> {
+    if url.chars().any(|c| c == '"' || c.is_whitespace()) {
+        return None;
+    }
+    let mut command = std::process::Command::new("explorer.exe");
+    command.arg(url);
+    Some(command)
+}
+
 /// Opens a link of a note's preview in the default browser or mail app. Only web and mail
 /// links: anything else could start a program.
 #[tauri::command]
@@ -307,12 +323,17 @@ pub fn open_link(url: String) -> CommandResult<()> {
     let opened = std::process::Command::new("/usr/bin/open")
         .arg("--")
         .arg(&url)
-        .status();
-    #[cfg(not(target_os = "macos"))]
-    let opened: std::io::Result<std::process::ExitStatus> =
+        .status()
+        .map(|status| status.success());
+    // explorer.exe reports failure (exit code 1) even when it opened the link, so only a
+    // program that could not start counts as a failure here.
+    #[cfg(windows)]
+    let opened = link_command(&url).map_or(Ok(false), |mut command| command.spawn().map(|_| true));
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let opened: std::io::Result<bool> =
         Err(std::io::Error::other("not supported on this platform yet"));
     match opened {
-        Ok(status) if status.success() => Ok(()),
+        Ok(true) => Ok(()),
         _ => {
             trama_core::diagnostic!("WARN", "cannot open a link");
             Err(CommandError::new(LINK_NOT_OPENED))
@@ -712,6 +733,24 @@ mod tests {
             "ftp://x",
         ] {
             assert!(!is_openable_link(url), "{url:?}");
+        }
+    }
+
+    #[test]
+    fn on_windows_a_link_goes_to_explorer_as_one_argument() {
+        let command = link_command("https://example.com/a?b=1&c=2").unwrap();
+        assert_eq!(command.get_program(), "explorer.exe");
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args, ["https://example.com/a?b=1&c=2"]);
+        let mail = link_command("mailto:a@b.c").unwrap();
+        assert_eq!(mail.get_args().collect::<Vec<_>>(), ["mailto:a@b.c"]);
+        // A quote or a space is not part of a link: refused, not quoted.
+        for url in [
+            "https://x/\" /e,C:\\Windows",
+            "https://x/a b",
+            "https://x/\u{a0}b",
+        ] {
+            assert!(link_command(url).is_none(), "{url:?}");
         }
     }
 

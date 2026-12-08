@@ -281,6 +281,7 @@ Tests that need the transcription model are ignored by default; see
 - [Releasing](docs/development/releasing.md) — versions, how a release is built and published, manual checks
 - [Curator evaluation](docs/development/curator-eval.md) — the synthetic test set, the mock run in CI and a real run with a budget
 - [Search evaluation](docs/development/search-eval.md) — what full-text search finds on a set of questions, by kind, and what it misses
+- [Wording that depends on the system](docs/development/wording.md) — one message per sentence, with the Mac's text and the Windows one, and the tests that keep the Mac's as it was
 - [TypeScript bindings](docs/development/bindings.md) — the types the frontend gets from Rust, how to regenerate them and the values on the wire
 - [MCP server](docs/development/mcp.md) — `trama-mcp`, the local API it reads, how to try it with a client, what is not done yet
 - [Test helpers](docs/development/testing.md) — where the shared fixtures and the fake core of the tests live
