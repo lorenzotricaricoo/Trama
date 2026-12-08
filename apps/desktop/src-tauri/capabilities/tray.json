@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "tray",
-  "description": "Permissions of the panel that the notification-area icon opens on Windows; it gives its window its title in the interface language",
+  "description": "Permissions of the panel that Trama's icon opens in the notification area of Windows and in the menu bar of macOS; it gives its window its title in the interface language",
   "windows": ["tray"],
-  "platforms": ["windows"],
+  "platforms": ["windows", "macOS"],
   "permissions": ["core:default", "core:window:allow-set-title"]
 }

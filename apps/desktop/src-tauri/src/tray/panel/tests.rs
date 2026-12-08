@@ -1,115 +1,10 @@
-//! Tests of the panel of the notification-area icon.
+//! Tests of the panel of the icon: its clicks, what it shows and its commands. Where it
+//! goes is tested with `desk.rs`.
 
 use super::*;
 use crate::activity::Processing;
 use crate::tray::{Latest, Model, Row};
 use trama_core::storage::{Id, JobKind};
-
-/// A 1920×1080 screen with a 48 px taskbar on `edge`.
-fn work(edge: &str) -> Area {
-    match edge {
-        "bottom" => area(0, 0, 1920, 1032),
-        "top" => area(0, 48, 1920, 1032),
-        "left" => area(48, 0, 1872, 1080),
-        "right" => area(0, 0, 1872, 1080),
-        _ => area(0, 0, 1920, 1080),
-    }
-}
-
-fn area(x: i32, y: i32, width: i32, height: i32) -> Area {
-    Area {
-        x,
-        y,
-        width,
-        height,
-    }
-}
-
-const SIZE: (i32, i32) = (320, 400);
-const GAP: i32 = 12;
-
-/// Whether the panel at `at` is inside `work`, with the margin around it.
-fn inside(at: (i32, i32), work: Area) -> bool {
-    at.0 >= work.x + GAP
-        && at.1 >= work.y + GAP
-        && at.0 + SIZE.0 <= work.x + work.width - GAP
-        && at.1 + SIZE.1 <= work.y + work.height - GAP
-}
-
-#[test]
-fn the_panel_sits_above_the_icon_over_a_taskbar_at_the_bottom() {
-    let icon = area(1700, 1044, 24, 24);
-    let at = place(icon, work("bottom"), SIZE, GAP);
-    // Centred on the icon, ending a margin above the taskbar.
-    assert_eq!(at, (1712 - 160, 1032 - 12 - 400));
-    assert!(inside(at, work("bottom")));
-}
-
-#[test]
-fn the_panel_stays_on_screen_when_the_icon_is_near_the_corner() {
-    // The last icon before the clock, at the right end of the taskbar.
-    let icon = area(1880, 1044, 24, 24);
-    let at = place(icon, work("bottom"), SIZE, GAP);
-    assert_eq!(at, (1920 - 12 - 320, 1032 - 12 - 400));
-    assert!(inside(at, work("bottom")));
-}
-
-#[test]
-fn the_panel_is_next_to_the_taskbar_on_any_edge() {
-    // At the top: below the taskbar, under the icon.
-    let at = place(area(1700, 12, 24, 24), work("top"), SIZE, GAP);
-    assert_eq!(at, (1712 - 160, 48 + 12));
-    assert!(inside(at, work("top")));
-    // On the left: beside it, ending above the icon.
-    let at = place(area(12, 900, 24, 24), work("left"), SIZE, GAP);
-    assert_eq!(at, (48 + 12, 900 - 12 - 400));
-    assert!(inside(at, work("left")));
-    // On the right, with the icon near the top: beside it, as high as it fits.
-    let at = place(area(1884, 100, 24, 24), work("right"), SIZE, GAP);
-    assert_eq!(at, (1872 - 12 - 320, 12));
-    assert!(inside(at, work("right")));
-}
-
-#[test]
-fn the_panel_is_right_above_an_icon_inside_the_work_area() {
-    // In the overflow of hidden icons, which opens above the taskbar.
-    let icon = area(1600, 940, 24, 24);
-    let at = place(icon, work("bottom"), SIZE, GAP);
-    assert_eq!(at, (1612 - 160, 940 - 12 - 400));
-    assert!(inside(at, work("bottom")));
-}
-
-#[test]
-fn the_panel_follows_the_screen_the_icon_is_on() {
-    // A second screen to the left of the main one, at 150%: its own work area, and a
-    // panel of 320×400 logical pixels there.
-    let work = area(-2880, 0, 2880, 1728);
-    let size = (480, 600);
-    let at = place(area(-1200, 1740, 36, 36), work, size, 18);
-    assert_eq!(at, (-1182 - 240, 1728 - 18 - 600));
-    // Near the edge the two screens share, it stays on the icon's.
-    let at = place(area(-200, 1740, 36, 36), work, size, 18);
-    assert_eq!(at, (-18 - 480, 1728 - 18 - 600));
-}
-
-#[test]
-fn a_panel_too_large_for_the_screen_keeps_its_top_left_corner_inside() {
-    let small = area(0, 0, 300, 200);
-    let at = place(area(280, 210, 16, 16), small, SIZE, GAP);
-    assert_eq!(at, (12, 12));
-}
-
-#[test]
-fn the_height_is_the_content_within_what_the_screen_can_show() {
-    // Until the page says it.
-    assert_eq!(height_for(None, 1032.0), DEFAULT_HEIGHT);
-    assert_eq!(height_for(Some(356.0), 1032.0), 356.0);
-    // A long list on a small screen: the page scrolls.
-    assert_eq!(height_for(Some(900.0), 720.0), 720.0 - 2.0 * MARGIN);
-    // Never a sliver, whatever the page says.
-    assert_eq!(height_for(Some(3.0), 1032.0), MIN_HEIGHT);
-    assert_eq!(height_for(Some(900.0), 60.0), MIN_HEIGHT);
-}
 
 #[test]
 fn a_click_opens_the_panel_and_a_second_click_closes_it() {
@@ -286,8 +181,8 @@ fn an_entry_runs_what_its_entry_of_the_menu_runs() {
     );
 }
 
-/// Without the window (macOS, Linux, or before it is made) the commands change nothing
-/// and do not fail; the page's height is kept for when the window is there.
+/// Without the window (Linux, or before it is made) the commands change nothing and do
+/// not fail; the page's height is kept for when the window is there.
 #[test]
 fn without_its_window_the_commands_find_nothing_to_act_on() {
     let app = tauri::test::mock_app();

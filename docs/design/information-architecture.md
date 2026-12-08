@@ -60,24 +60,29 @@ Always available:
 - **Record meeting** button at the top of the sidebar.
 - **Command bar** (⌘K): search and commands.
 - **Menu bar item**: record a meeting, new note, what is being processed, latest meetings.
+  A click on the icon opens a panel drawn by Trama next to it, with the look of the app:
+  the record button (Stop with the running time while recording), new note, what is being
+  processed with its progress, the latest meetings, then Open Trama, Settings and Quit. The
+  panel follows what happens while it is open; it closes with a click outside it, Esc, a
+  second click on the icon, or after an entry that opens something, and Tab and the arrow
+  keys move through it. A right click on the icon (on the Mac a click with Control held
+  too) opens the same entries as a menu of the system, and so does any click until the
+  panel has drawn. On the Mac the panel opens under the menu bar, on the screen the icon
+  is on; closed with Esc or a second click, it gives the keyboard back to the app that had
+  it.
 - **Global shortcut** to start and stop recording without opening the app (⌥⌘R, set in
   Settings › Recording; one that macOS or Trama already uses is refused).
 - Closing the window keeps Trama in the **menu bar**, out of the Dock, with recording
   and processing going on, until the user quits. Trama can open at login straight into
   the menu bar (Settings › General).
-- **On Windows** the menu bar is the icon in the notification area. A click on it opens a
-  panel drawn by Trama above the icon, with the look of the app: the record button (Stop
-  with the running time while recording), new note, what is being processed with its
-  progress, the latest meetings, then Open Trama, Settings and Quit. The panel follows what
-  happens while it is open; it closes with a click outside it, Esc, a second click on the
-  icon, or after an entry that opens something, and Tab and the arrow keys move through
-  it. A right click on the icon opens the same entries as a menu of the system, so Quit is
-  always within reach (there is no ⌘Q; Alt+F4 closes the window to the notification area).
-  The window has no menu bar of its own: every shortcut is handled by the page, so none is
-  lost. It has no title bar of the system either: Minimize, Maximize and Close end the top
-  bar of the sheet, which moves the window, as the traffic lights sit over the sidebar on
-  macOS. The messages that name the Mac say what Windows has instead
-  ([wording](../development/wording.md)); system audio needs no permission there.
+- **On Windows** the menu bar is the icon in the notification area, and the panel opens
+  above it. The menu of the right click keeps Quit always within reach (there is no ⌘Q;
+  Alt+F4 closes the window to the notification area). The window has no menu bar of its
+  own: every shortcut is handled by the page, so none is lost. It has no title bar of the
+  system either: Minimize, Maximize and Close end the top bar of the sheet, which moves the
+  window, as the traffic lights sit over the sidebar on macOS. The messages that name the
+  Mac say what Windows has instead ([wording](../development/wording.md)); system audio
+  needs no permission there.
 - **History** on every project and person page: every change, by the curator with its
   source or "by you", with *Undo*.
 

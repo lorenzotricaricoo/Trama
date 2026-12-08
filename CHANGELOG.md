@@ -166,7 +166,19 @@ release ([releasing](docs/development/releasing.md)).
   Open Trama, Settings and Quit. It opens above the icon and follows what happens while it
   is open. A click outside it, Esc or a second click on the icon closes it; Tab and the
   arrow keys move through it, Enter chooses. A right click on the icon still opens the
-  system's menu, with Quit. Nothing changes on the Mac.
+  system's menu, with Quit. The Mac has the same panel: the next entry.
+
+- On the Mac, a click on Trama's icon in the menu bar opens the same panel
+  ([#418](https://github.com/lorenzotricaricoo/Trama/issues/418)), in the place of the
+  system's menu. It opens under the icon, on the screen the icon is on, with the round
+  corners and the shadow of a window of macOS, and shows what it shows on Windows: Record
+  with its shortcut, New note, the meetings being processed, the latest meetings, Open
+  Trama, Settings and Quit. While it is open it has the keyboard (Tab, the arrow keys,
+  Enter, Esc); closed with Esc or with a second click on the icon, it gives the keyboard
+  back to the app you were in, and a click outside it closes it too. A right click on the
+  icon, or a click with Control held, still opens the system's menu. Trama stays out of
+  the Dock while its window is closed; if its window is open behind another app, the panel
+  can bring it forward.
 
 - On Windows, the window has one bar instead of two
   ([#409](https://github.com/lorenzotricaricoo/Trama/issues/409)). The title bar of the

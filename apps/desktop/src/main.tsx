@@ -25,8 +25,8 @@ if (!root) {
 
 applyPlatform();
 
-// The recording panel and the panel of the notification-area icon are windows of their own
-// on the same page (see `recording.rs` and `tray/panel.rs`).
+// The recording panel and the panel of the icon (in the notification area, in the menu bar)
+// are windows of their own on the same page (see `recording.rs` and `tray/panel.rs`).
 const label = isTauri() ? getCurrentWindow().label : null;
 const recordingPanel = label === 'recording';
 const trayPanel = label === 'tray';

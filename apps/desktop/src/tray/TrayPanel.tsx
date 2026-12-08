@@ -70,10 +70,10 @@ function useTrayPanelState(): TrayPanelState | null {
 }
 
 /**
- * The panel that a click on Trama's icon in the notification area opens on Windows (its own
- * window, see `tray/panel.rs`), in the place of the system's menu: record or stop, a new
- * note, the meetings being processed with their progress, the latest meetings, then Open,
- * Settings and Quit.
+ * The panel that a click on Trama's icon opens, in the notification area of Windows and in
+ * the menu bar of macOS (its own window, see `tray/panel.rs`), in the place of the system's
+ * menu: record or stop, a new note, the meetings being processed with their progress, the
+ * latest meetings, then Open, Settings and Quit.
  *
  * The window is as tall as this content: the panel measures itself and tells the shell. It
  * stays loaded while hidden, so it follows the language, and reads the appearance again
@@ -82,7 +82,8 @@ function useTrayPanelState(): TrayPanelState | null {
  */
 export function TrayPanel() {
   const { t, locale, setLocale } = useI18n();
-  useThemeClasses();
+  // The window is opaque on the Mac too, where the others are glass.
+  useThemeClasses({ opaque: true });
   const format = useSourceFormat();
   const state = useTrayPanelState();
   const { status, receivedAt } = useRecordingState();

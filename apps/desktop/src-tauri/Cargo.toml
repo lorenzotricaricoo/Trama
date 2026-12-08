@@ -24,10 +24,12 @@ tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-notification = "2.8.1"
 trama-core.workspace = true
 
-# The Dock icon that follows the accent (see `dock_icon.rs`): already in the tree through Tauri.
+# The Dock icon that follows the accent (see `dock_icon.rs`), and the app that gets the
+# keyboard back when the panel of the menu bar icon closes (see `tray/panel/macos.rs`):
+# already in the tree through Tauri.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSRunningApplication", "NSWorkspace"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
 # The menu bar icon at 2x (see `tray.rs`): Tauri's `Image` has no scale factor. Already in the
 # tree through Tauri; keep it on the minor Tauri uses, or `tray.rs` stops compiling.
