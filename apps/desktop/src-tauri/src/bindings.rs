@@ -21,8 +21,8 @@ use tauri_specta::Builder;
 use crate::{
     agent_server, app_locale, background, backlog, backup, command::CommandError, doubts, export,
     history, home, jobs, knowledge, meetings, menu, model_check, models, notes, onboarding, pages,
-    profile,
-    providers, quit, recording, search, settings, source_knowledge, start_over, summary, trash,
+    profile, providers, quit, recording, search, settings, source_knowledge, start_over, summary,
+    trash,
 };
 
 /// The values of the shell's text fields, as unions for the bindings (the core's are in
