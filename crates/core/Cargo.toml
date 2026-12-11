@@ -86,7 +86,7 @@ trash = { version = "5.4", default-features = false, features = ["coinit_apartme
 cpal = "0.18"
 # The memory limit of the PDF reader's child process, a job object (`document::pdf::memory`).
 # Already in the tree, at the version the desktop app uses.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
 # The OCR of scanned PDF pages, in the reader's child process (`document::pdf::ocr`):
 # `Windows.Data.Pdf` draws a page, `Windows.Media.Ocr` reads it. Already in the tree through
 # Tauri, at this version; only the namespaces it needs.
