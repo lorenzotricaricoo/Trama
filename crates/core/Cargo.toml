@@ -90,7 +90,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 # The OCR of scanned PDF pages, in the reader's child process (`document::pdf::ocr`):
 # `Windows.Data.Pdf` draws a page, `Windows.Media.Ocr` reads it. Already in the tree through
 # Tauri, at this version; only the namespaces it needs.
-windows = { version = "0.62", features = ["Data_Pdf", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams"] }
+windows = { version = "0.101", features = ["Data_Pdf", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams"] }
 
 [target.'cfg(unix)'.dependencies]
 # The memory limit of the PDF reader's child process, `setrlimit` (`document::pdf::memory`),
