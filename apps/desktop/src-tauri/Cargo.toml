@@ -33,7 +33,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
 # The menu bar icon at 2x (see `tray.rs`): Tauri's `Image` has no scale factor. Already in the
 # tree through Tauri; keep it on the minor Tauri uses, or `tray.rs` stops compiling.
-tray-icon = { version = "0.27", default-features = false }
+tray-icon = { version = "0.28", default-features = false }
 
 # Keeps Windows from idle sleep while Trama records or works (see `activity.rs`). Already in
 # the tree through Tauri's dependencies.
