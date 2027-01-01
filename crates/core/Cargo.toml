@@ -21,7 +21,7 @@ memory-stats = "1.2"
 # PDF reader ADR). Pinned exactly: a parser of hostile files is not updated by accident.
 # Every feature is off but the MD5 key derivation of the older encryption (revisions 2 to
 # 4), which a PDF protected by an owner password alone still needs to be read.
-pdf_oxide = { version = "=0.3.78", default-features = false, features = ["legacy-crypto"] }
+pdf_oxide = { version = "=0.3.82", default-features = false, features = ["legacy-crypto"] }
 # Reading Word documents (`document::docx`, #433). Both were already in the tree (`zip` in
 # the build script of the transcription library, `quick-xml` through `plist`). Only the
 # pure Rust inflater is turned on: a DOCX needs nothing else, and every other method is
